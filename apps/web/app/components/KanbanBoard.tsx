@@ -15,6 +15,7 @@ import TaskCard from './TaskCard';
 import ActivityLog from './ActivityLog';
 import StuckTasksPanel from './StuckTasksPanel';
 import AIDiagnosticsPanel from './AIDiagnosticsPanel';
+import ProductivityScoresPanel from './ProductivityScoresPanel';
 
 interface ProjectWithCount extends Project {
   task_count?: number;
@@ -670,6 +671,11 @@ export default function KanbanBoard() {
         {/* Section: Luồng 7 – AI Chẩn đoán Điểm nghẽn (Gemini AI) */}
         <div>
           <AIDiagnosticsPanel projectId={selectedProjectId} />
+        </div>
+
+        {/* Section: Luồng 8 – Bảng Điểm Năng Suất Thành Viên */}
+        <div>
+          <ProductivityScoresPanel projectId={selectedProjectId} />
         </div>
 
         {/* Section: Luồng 5 – Nhật ký hoạt động */}
