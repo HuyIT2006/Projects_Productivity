@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import {
   Task,
   Project,
@@ -395,9 +396,6 @@ export default function KanbanBoard() {
               <div>
                 <h1 className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl flex items-center gap-2">
                   <span>Productivity & AI Diagnostic</span>
-                  <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 border border-indigo-100">
-                    Luồng 5 · 6 · 7
-                  </span>
                 </h1>
                 <p className="text-xs text-gray-500">
                   Quản lý tiến độ thời gian thực, tự động phát hiện tắc nghẽn & đề xuất hành động từ Gemini AI
@@ -424,6 +422,15 @@ export default function KanbanBoard() {
               </div>
 
               {/* Action Buttons */}
+              <Link
+                href="/planning"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 shadow-sm transition hover:bg-indigo-100 active:scale-95"
+                title="Mở trang Lập kế hoạch & Phân bổ nguồn lực (Luồng 1-4)"
+              >
+                <span>🧭</span>
+                <span>Lập kế hoạch AI</span>
+              </Link>
+
               <button
                 onClick={() => setIsCreateProjectModalOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 hover:text-indigo-600 active:scale-95"
