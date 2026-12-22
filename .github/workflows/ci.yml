@@ -1,0 +1,63 @@
+# ==============================================================================
+# GitHub Actions CI Pipeline (Giai đoạn 1: Continuous Integration)
+# Tự động kiểm tra TypeScript, Build Next.js và chạy Unit Test mỗi khi push/PR
+# ==============================================================================
+name: CI Pipeline - Next.js & Workflows
+
+on:
+  # Chạy khi đẩy code lên các nhánh chính / nhánh phát triển
+  push:
+    branches:
+      - main
+      - develop
+      - flow7
+      - low-8-productivity-scoring
+  # Chạy khi tạo hoặc cập nhật Pull Request vào main hoặc develop
+  pull_request:
+    branches:
+      - main
+      - develop
+
+jobs:
+  build-and-test:
+    name: Build, Typecheck & Unit Test
+    # Sử dụng máy ảo Ubuntu mới nhất do GitHub cung cấp
+    runs-on: ubuntu-latest
+
+    # Đặt thư mục làm việc mặc định cho các lệnh npm trong job
+    defaults:
+      run:
+        working-directory: apps/web
+
+    steps:
+      # Bước 1.1: Tải mã nguồn từ repository về máy ảo runner
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Bước 1.2: Cài đặt Node.js 22 và bật cache cho thư viện npm để các lần chạy sau nhanh hơn
+      - name: Setup Node.js 22 with npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/web/package-lock.json
+
+      # Bước 1.3: Cài đặt chính xác các gói thư viện theo package-lock.json
+      - name: Install dependencies
+        run: npm ci
+
+      # Bước 2.1: Kiểm tra lỗi kiểu dữ liệu TypeScript (không sinh file)
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+      # Bước 2.2: Build ứng dụng Next.js để phát hiện lỗi cú pháp / import / bundling
+      - name: Build Next.js production bundle
+        run: npm run build
+        env:
+          # Cung cấp giá trị giả định khi build vì CI không kết nối DB thật
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/productivity_db
+
+      # Bước 3: Chạy toàn bộ Unit Test cơ bản (Node.js test runner)
+      - name: Run unit tests
+        run: npm test
+

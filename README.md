@@ -33,3 +33,24 @@ Dự án quản lý dự án và năng suất thông minh với Next.js, Postgre
 10. Luồng 10: AI Weekly Executive Report (Cron)
 11. Luồng 11: Daily Standup Summary (Telegram Bot)
 12. Luồng 12: Burn Rate & Overtime Warning
+
+Đóng vai trò là Senior DevOps Engineer. Tôi muốn thiết lập quy trình **CI/CD đầu tiên (Giai đoạn 1: Continuous Integration - CI)** cho dự án của tôi để tự động kiểm tra chất lượng code mỗi khi có thay đổi được đẩy lên repository, đảm bảo không đẩy code lỗi vào nhánh chính.
+
+---
+
+### 2. YÊU CẦU TRIỂN KHAI NHIỆM VỤ ĐẦU TIÊN (CI PIPELINE)
+
+**Bước 1: Giải thích ngắn gọn luồng hoạt động**
+* Giải thích từng bước pipeline sẽ chạy tự động như thế nào khi tôi `git push` hoặc tạo `Pull Request` vào nhánh `main` (hoặc `develop`).
+
+**Bước 2: Tạo file cấu hình CI chuẩn mực**
+* Viết nội dung file cấu hình hoàn chỉnh đúng đường dẫn chuẩn (ví dụ: `.github/workflows/ci.yml` cho GitHub Actions hoặc `.gitlab-ci.yml` cho GitLab CI).
+* Pipeline đầu tiên cần thực hiện gọn nhẹ 3 việc cốt lõi:
+  1. **Checkout code & Cài đặt môi trường** (kèm cấu hình cache thư viện như `composer`, `maven/gradle`, hoặc `npm` để lần chạy sau nhanh hơn).
+  2. **Kiểm tra cú pháp / Build dự án** (đảm bảo code biên dịch thành công, không lỗi syntax).
+  3. **Chạy Unit Test cơ bản** (nếu dự án chưa có file test nào, hãy hướng dẫn tôi tạo 1 file test mẫu đơn giản để pipeline chạy xanh 100%).
+
+**Bước 3: Hướng dẫn kiểm thử thực tế trên máy**
+* Chỉ dẫn từng bước cách tôi đẩy file này lên Git, vào mục nào trên giao diện web để xem pipeline chạy, và cách xử lý nếu pipeline báo đỏ (fail).
+
+**Lưu ý:** Chưa cần cấu hình tự động Deploy lên server ở bước này — hãy giữ file cấu hình thật sạch, dễ đọc và có comment giải thích từng dòng lệnh để tôi nắm vững nền tảng trước khi mở rộng sang CD (Continuous Deployment).
