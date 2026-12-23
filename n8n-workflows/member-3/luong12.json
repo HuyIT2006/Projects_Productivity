@@ -1,0 +1,899 @@
+{
+  "name": "luong12",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Triggers & Xác thực Webhook\n- Cron mỗi 4 giờ (`Asia/Ho_Chi_Minh`)\n- Webhook `POST /webhook/burn-rate`\n- Kiểm tra header `X-N8N-Secret` (trả `401` nếu sai)",
+        "height": 480,
+        "width": 780,
+        "color": 4
+      },
+      "id": "a02e6c96-49b4-5d66-a640-26cd622ec374",
+      "name": "Sticky - 1. Triggers & Auth",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Đọc ngân sách giờ & Tải nhân sự\n- Tính `burn_rate`, chi phí ước tính/thực tế (`hourly_rate`)\n- Phát hiện overtime theo `weekly_capacity_hours`\n- Phân mức `NORMAL` / `WARNING` / `CRITICAL`",
+        "height": 460,
+        "width": 980,
+        "color": 5
+      },
+      "id": "da1d9e17-1d7d-512b-b697-57b16096b46b",
+      "name": "Sticky - 2. Budget & Overtime",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        780,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Gemini Đề xuất san tải & Lưu DB\n- Validate JSON + Rule-based Fallback\n- Lưu `reports` (`BURNOUT_WARNING`, đủ `ai_summary`, `metrics`)\n- Ghi `activity_history`",
+        "height": 420,
+        "width": 1120,
+        "color": 6
+      },
+      "id": "cc1168ce-b205-5855-8b75-38d7063c914d",
+      "name": "Sticky - 3. AI Rebalance & Log",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1800,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Chống trùng 24h & Tách Email PM/Member\n- Kiểm tra cooldown 24h trên `email_notifications`\n- Tách nội dung gửi riêng PM & từng thành viên overtime\n- Ghi log `SENT`/`FAILED`/`SKIPPED`",
+        "height": 520,
+        "width": 1440,
+        "color": 3
+      },
+      "id": "dd9ebd25-e48e-5cda-87a0-366d2f76ff50",
+      "name": "Sticky - 4. Dedup & Split Emails",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2960,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5. Phản hồi Webhook\n- Trả JSON chuẩn cho mọi nhánh (`NORMAL` / `WARNING` / `CRITICAL`)",
+        "height": 460,
+        "width": 540,
+        "color": 7
+      },
+      "id": "bea425e3-4637-5061-879a-5272139826b8",
+      "name": "Sticky - 5. Response",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4440,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 */4 * * *"
+            }
+          ]
+        }
+      },
+      "id": "0fa9e1b4-585e-5b01-892a-f99f05bf1f40",
+      "name": "Schedule - Every 4 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "burn-rate",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "262eb7ed-26aa-568a-9b43-f572a4532a65",
+      "name": "Webhook - Burn Rate",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        180
+      ],
+      "webhookId": "burn-rate"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    flow_name: 'flow12_burn_rate',\n    trigger_source: 'schedule',\n    is_webhook: false,\n    authorized: true,\n    auth_error: null,\n    project_id: null,\n    force: false,\n    started_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "06e149d5-4527-5104-ad03-f882cd45a99a",
+      "name": "Code - Init Schedule Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Xác thực header X-N8N-Secret (không phân biệt hoa/thường tên header)\nconst req = $input.first().json || {};\nconst headers = req.headers || {};\nconst body = req.body && typeof req.body === 'object' ? req.body : req;\n\nlet provided = '';\nfor (const [k, v] of Object.entries(headers)) {\n  if (String(k).toLowerCase() === 'x-n8n-secret') {\n    provided = Array.isArray(v) ? String(v[0] || '') : String(v || '');\n    break;\n  }\n}\n\nconst expected = String($env.N8N_WEBHOOK_SECRET || '');\nconst authorized = expected.length > 0 && provided.trim() === expected.trim();\n\nreturn [{\n  json: {\n    flow_name: 'flow12_burn_rate',\n    trigger_source: 'webhook',\n    is_webhook: true,\n    authorized,\n    auth_error: authorized ? null : (expected.length === 0 ? 'N8N_WEBHOOK_SECRET is not configured on n8n server' : 'Invalid or missing X-N8N-Secret header'),\n    project_id: body.project_id || null,\n    force: body.force === true,\n    started_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "6b5e52b4-d151-542d-a172-c8bb2a70f9aa",
+      "name": "Code - Verify Webhook Secret",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f12-cond-auth",
+              "leftValue": "={{ $json.authorized }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5b226f61-3f64-589c-a059-541893699c38",
+      "name": "IF - Webhook Authorized",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, flow: 'flow12_burn_rate', error: $json.auth_error || 'Unauthorized' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "c8e8f749-f556-512e-8471-0ae2f1fd0b1a",
+      "name": "Respond - 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        620,
+        290
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  p.id AS project_id,\n  p.name AS project_name,\n  p.start_date,\n  p.deadline,\n  p.status AS project_status,\n  COUNT(t.id)::int AS total_tasks,\n  COALESCE(SUM(t.estimated_hours), 0)::float AS total_estimated_hours,\n  COALESCE(SUM(t.logged_hours), 0)::float AS total_logged_hours,\n  COALESCE(SUM(t.estimated_hours * COALESCE(m.hourly_rate, 0)), 0)::float AS estimated_cost,\n  COALESCE(SUM(t.logged_hours * COALESCE(m.hourly_rate, 0)), 0)::float AS actual_cost,\n  COALESCE(SUM(t.story_points) FILTER (WHERE t.status != 'DONE'), 0)::int AS remaining_points,\n  (SELECT id FROM tasks tk WHERE tk.project_id = p.id ORDER BY tk.logged_hours DESC NULLS LAST, tk.updated_at DESC LIMIT 1) AS top_task_id\nFROM projects p\nLEFT JOIN tasks t ON t.project_id = p.id\nLEFT JOIN members m ON m.id = t.assignee_id\nWHERE (NULLIF($1::text, '')::uuid IS NOT NULL AND p.id = NULLIF($1::text, '')::uuid)\n   OR (NULLIF($1::text, '')::uuid IS NULL AND p.status = 'ACTIVE')\nGROUP BY p.id\nORDER BY p.created_at ASC;",
+        "options": {
+          "queryReplacement": "={{ [ $json.project_id || '' ] }}"
+        }
+      },
+      "id": "bedd68d2-d034-53cf-9bd3-f337a90ddb2e",
+      "name": "Postgres - Fetch Project Hour Budget",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        820,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  m.id AS member_id,\n  m.full_name,\n  m.email,\n  COALESCE(m.hourly_rate, 0)::float AS hourly_rate,\n  COALESCE(m.weekly_capacity_hours, 40)::int AS weekly_capacity_hours,\n  COALESCE(m.max_workload, 5)::int AS max_workload,\n  COALESCE(m.email_notifications, true) AS email_notifications,\n  pm.project_id,\n  pm.role,\n  COUNT(t.id) FILTER (WHERE t.status IN ('TODO', 'IN_PROGRESS', 'IN_REVIEW'))::int AS active_tasks,\n  COALESCE(SUM(t.story_points) FILTER (WHERE t.status IN ('TODO', 'IN_PROGRESS', 'IN_REVIEW')), 0)::int AS active_points,\n  COALESCE(SUM(t.estimated_hours) FILTER (WHERE t.status IN ('TODO', 'IN_PROGRESS', 'IN_REVIEW')), 0)::float AS open_estimated_hours,\n  COALESCE(SUM(t.logged_hours) FILTER (WHERE t.updated_at >= NOW() - INTERVAL '7 days'), 0)::float AS logged_hours_7d,\n  COALESCE(SUM(t.logged_hours), 0)::float AS logged_hours_total\nFROM members m\nLEFT JOIN project_members pm ON pm.member_id = m.id\nLEFT JOIN tasks t ON t.assignee_id = m.id\nGROUP BY m.id, pm.project_id, pm.role\nORDER BY logged_hours_7d DESC, active_points DESC;",
+        "options": {}
+      },
+      "id": "c0c1f8dd-1367-5593-b3b9-cc72272b5290",
+      "name": "Postgres - Fetch Member Workload & Overtime",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1040,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Code - Verify Webhook Secret').isExecuted\n  ? $('Code - Verify Webhook Secret').first().json\n  : $('Code - Init Schedule Context').first().json;\n\nconst budgets = $('Postgres - Fetch Project Hour Budget').all().map(i => i.json).filter(r => r && r.project_id);\nconst workRows = $('Postgres - Fetch Member Workload & Overtime').all().map(i => i.json).filter(r => r && r.member_id);\n\nif (budgets.length === 0) {\n  return [{ json: { has_project: false, has_warning: false, level: 'NORMAL', burn_rate_score: 0, trigger_source: ctx.trigger_source } }];\n}\n\nconst p = ctx.project_id ? (budgets.find(b => b.project_id === ctx.project_id) || budgets[0]) : budgets[0];\nconst estHours = Number(p.total_estimated_hours || 0);\nconst logHours = Number(p.total_logged_hours || 0);\nconst estCost = Math.round(Number(p.estimated_cost || 0) * 100) / 100;\nconst actCost = Math.round(Number(p.actual_cost || 0) * 100) / 100;\n\n// Burn rate % so với ngân sách giờ ước tính\nconst burnRatePct = estHours > 0 ? Math.round((logHours / estHours) * 1000) / 10 : 0;\nconst costBurnPct = estCost > 0 ? Math.round((actCost / estCost) * 1000) / 10 : burnRatePct;\n\n// Gộp member không trùng lặp\nconst memberMap = new Map();\nfor (const m of workRows) {\n  const isLeader = m.project_id === p.project_id && ['leader', 'team leader', 'pm', 'manager', 'product owner'].includes(String(m.role || '').toLowerCase());\n  if (!memberMap.has(m.member_id)) {\n    const cap = Math.max(1, Number(m.weekly_capacity_hours || 40));\n    const logged7d = Number(m.logged_hours_7d || 0);\n    const openEst = Number(m.open_estimated_hours || 0);\n    // Tải tuần hiệu dụng = max(giờ đã log 7d, giờ ước tính đang mở)\n    const effectiveLoadHours = Math.max(logged7d, openEst);\n    const utilPct = Math.round((effectiveLoadHours / cap) * 1000) / 10;\n    const taskLoadPct = Math.round((Number(m.active_tasks || 0) / Math.max(1, Number(m.max_workload || 5))) * 1000) / 10;\n    const overtimeHours = Math.max(0, Math.round((logged7d - cap) * 10) / 10);\n\n    let memberLevel = 'NORMAL';\n    if (logged7d > cap * 1.15 || utilPct >= 120 || taskLoadPct >= 120) memberLevel = 'CRITICAL';\n    else if (logged7d > cap || utilPct >= 95 || taskLoadPct >= 100) memberLevel = 'WARNING';\n\n    memberMap.set(m.member_id, {\n      member_id: m.member_id,\n      full_name: m.full_name,\n      email: m.email,\n      hourly_rate: Number(m.hourly_rate || 0),\n      weekly_capacity_hours: cap,\n      active_tasks: Number(m.active_tasks || 0),\n      active_points: Number(m.active_points || 0),\n      logged_hours_7d: logged7d,\n      open_estimated_hours: openEst,\n      overtime_hours: overtimeHours,\n      utilization_pct: utilPct,\n      task_load_pct: taskLoadPct,\n      level: memberLevel,\n      is_leader: isLeader,\n      email_notifications: m.email_notifications !== false\n    });\n  } else if (isLeader) {\n    memberMap.get(m.member_id).is_leader = true;\n  }\n}\n\nconst members = [...memberMap.values()];\nconst overloaded = members.filter(m => m.level === 'WARNING' || m.level === 'CRITICAL');\nconst criticalMembers = members.filter(m => m.level === 'CRITICAL');\nconst underutilized = members.filter(m => m.level === 'NORMAL' && m.utilization_pct < 70);\n\nlet level = 'NORMAL';\nif (burnRatePct >= 100 || criticalMembers.length > 0) level = 'CRITICAL';\nelse if (burnRatePct >= 80 || overloaded.length > 0) level = 'WARNING';\n\nconst maxUtil = members.length > 0 ? Math.max(...members.map(m => Math.max(m.utilization_pct, m.task_load_pct))) : 0;\nlet score = Math.max(burnRatePct * 0.75, maxUtil * 0.7);\nif (criticalMembers.length > 0) score = Math.max(score, 85);\nelse if (overloaded.length > 0) score = Math.max(score, 62);\nscore = Math.round(Math.min(100, Math.max(0, score)) * 100) / 100;\n\nconst leaderEmails = [...new Set(members.filter(m => m.is_leader && m.email_notifications && m.email).map(m => m.email.trim()))];\nconst fallbackEmails = members.filter(m => m.email_notifications && m.email).map(m => m.email.trim()).slice(0, 1);\nconst pmEmails = leaderEmails.length > 0 ? leaderEmails : (fallbackEmails.length > 0 ? fallbackEmails : ['pm@productivity.local']);\n\nconst dateKey = new Date().toISOString().slice(0, 10);\n\nreturn [{\n  json: {\n    has_project: true,\n    has_warning: level === 'WARNING' || level === 'CRITICAL',\n    trigger_source: ctx.trigger_source,\n    is_webhook: ctx.is_webhook,\n    force: ctx.force,\n    project_id: p.project_id,\n    project_name: p.project_name,\n    project_deadline: p.deadline,\n    top_task_id: p.top_task_id || null,\n    level,\n    burn_rate_score: score,\n    burn_rate_pct: burnRatePct,\n    cost_burn_pct: costBurnPct,\n    dedup_key: `burn-rate:${p.project_id}:${dateKey}:${level}`,\n    pm_emails: pmEmails,\n    members,\n    overloaded_members: overloaded,\n    underutilized_members: underutilized,\n    metrics: {\n      total_tasks: Number(p.total_tasks || 0),\n      total_estimated_hours: estHours,\n      total_logged_hours: logHours,\n      burn_rate_pct: burnRatePct,\n      estimated_cost: estCost,\n      actual_cost: actCost,\n      cost_burn_pct: costBurnPct,\n      overloaded_count: overloaded.length,\n      critical_count: criticalMembers.length,\n      level\n    },\n    forecast_summary: {\n      burn_rate_score: score,\n      burn_rate_level: level,\n      remaining_points: Number(p.remaining_points || 0),\n      overloaded_names: overloaded.map(m => m.full_name),\n      underutilized_names: underutilized.map(m => m.full_name)\n    }\n  }\n}];"
+      },
+      "id": "080af336-8efc-5f6d-8f79-adde67519425",
+      "name": "Code - Compute Burn Rate & Overtime",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f12-cond-warn",
+              "leftValue": "={{ $json.has_warning }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9735ef0c-c932-51c8-8fb6-aec799d228f8",
+      "name": "IF - Has Burn or Overtime Warning",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1480,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    ok: true,\n    flow: 'flow12_burn_rate',\n    project_id: $json.project_id || null,\n    project_name: $json.project_name || null,\n    level: 'NORMAL',\n    burn_rate_score: $json.burn_rate_score || 0,\n    email_status: 'NOT_REQUIRED',\n    metrics: $json.metrics || {},\n    message: 'Tốc độ tiêu hao giờ và tải nhân sự đều trong ngưỡng an toàn (NORMAL).'\n  }\n}];"
+      },
+      "id": "0bc4bb45-28f3-5bce-adc4-7cb32a6b86e1",
+      "name": "Code - Build Normal Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst prompt = `Bạn là Chuyên gia Quản trị Nguồn lực & Ngân sách Dự án (Burn Rate & Overtime Advisor).\nPhân tích tình trạng dưới đây bằng tiếng Việt ngắn gọn:\n\n- Dự án: ${d.project_name}\n- Mức cảnh báo: ${d.level} (Burn rate score: ${d.burn_rate_score}/100)\n- Ngân sách giờ: ${d.metrics.total_logged_hours}/${d.metrics.total_estimated_hours} giờ (${d.metrics.burn_rate_pct}%)\n- Chi phí thực tế/ước tính: ${d.metrics.actual_cost}/${d.metrics.estimated_cost}\n\nNHÂN SỰ QUÁ TẢI / OVERTIME:\n${JSON.stringify(d.overloaded_members, null, 2)}\n\nNHÂN SỰ CÒN DƯ CÔNG SUẤT:\n${JSON.stringify(d.underutilized_members.map(m => ({ name: m.full_name, util_pct: m.utilization_pct, active_tasks: m.active_tasks })), null, 2)}\n\nBẮT BUỘC trả về JSON THUẦN (không markdown fence):\n{\n  \"ai_summary\": \"2-3 câu cảnh báo ngân sách giờ và tình trạng overtime\",\n  \"rebalance_suggestions\": [\"đề xuất san tải 1\", \"đề xuất san tải 2\"],\n  \"overtime_reduction_plan\": [\"giải pháp giảm overtime 1\", \"giải pháp giảm overtime 2\"]\n}`;\n\nreturn [{ json: { ...d, ai_prompt: prompt } }];"
+      },
+      "id": "bbf74f20-d2f7-5a06-b9cd-f5c19062684f",
+      "name": "Code - Build Gemini Rebalance Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1860,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3-flash-preview"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.ai_prompt }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "id": "516f8280-807d-5c02-93f3-ec1f656fa90a",
+      "name": "Gemini - Advise Load Rebalance",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        2080,
+        60
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "FM0Q328pa4LU4fDH",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Code - Build Gemini Rebalance Prompt').first().json;\nconst aiOut = $input.first()?.json || {};\n\nlet rawText = '';\nif (typeof aiOut.content?.parts?.[0]?.text === 'string') rawText = aiOut.content.parts[0].text;\nelse if (typeof aiOut.response === 'string') rawText = aiOut.response;\nelse if (typeof aiOut.text === 'string') rawText = aiOut.text;\n\nconst fallback = (reason) => {\n  const overNames = ctx.overloaded_members.map(m => `${m.full_name} (${m.utilization_pct}%)`).join(', ') || 'không có';\n  const freeNames = ctx.underutilized_members.map(m => m.full_name).join(', ') || 'chưa có nhân sự trống tải';\n  const text = `Dự án \"${ctx.project_name}\" đang ở mức cảnh báo ${ctx.level} (Burn rate: ${ctx.metrics.burn_rate_pct}%, score ${ctx.burn_rate_score}/100). `\n    + `Nhân sự tải cao: ${overNames}. Đề xuất cân nhắc san tải sang: ${freeNames}.`;\n  return {\n    ai_source: 'RULE_BASED_FALLBACK',\n    fallback_reason: reason,\n    ai_summary: text,\n    rebalance_suggestions: [\n      ctx.underutilized_members.length > 0\n        ? `Chuyển 1-2 task chưa bắt đầu từ ${ctx.overloaded_members[0]?.full_name || 'nhân sự quá tải'} sang ${ctx.underutilized_members[0].full_name}.`\n        : 'Tạm hoãn task ưu tiên LOW/MEDIUM để giảm tải tức thì.',\n      'Rà soát lại phạm vi công việc của các task đang vượt giờ ước tính.'\n    ],\n    overtime_reduction_plan: [\n      'Giới hạn WIP tối đa theo max_workload cho từng thành viên.',\n      'Theo dõi nhật ký giờ làm mỗi ngày để chặn overtime kéo dài.'\n    ]\n  };\n};\n\nlet res;\nif (aiOut.error || !rawText.trim()) {\n  res = fallback(aiOut.error ? String(aiOut.error.message || aiOut.error) : 'Empty AI response');\n} else {\n  try {\n    const cleaned = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();\n    const m = cleaned.match(/\\{[\\s\\S]*\\}/);\n    const parsed = JSON.parse(m ? m[0] : cleaned);\n    const summaryText = String(parsed.ai_summary || parsed.ai_warning || '').trim();\n    if (!summaryText) throw new Error('Missing ai_summary');\n    res = {\n      ai_source: 'GEMINI',\n      fallback_reason: null,\n      ai_summary: summaryText,\n      rebalance_suggestions: Array.isArray(parsed.rebalance_suggestions) ? parsed.rebalance_suggestions.map(String).slice(0, 5) : [],\n      overtime_reduction_plan: Array.isArray(parsed.overtime_reduction_plan) ? parsed.overtime_reduction_plan.map(String).slice(0, 5) : []\n    };\n  } catch (err) {\n    res = fallback(`Invalid AI JSON: ${err.message}`);\n  }\n}\n\nconst clampedScore = Math.min(100, Math.max(0, Number(ctx.burn_rate_score || 0)));\n\nreturn [{\n  json: {\n    ...ctx,\n    burn_rate_score: clampedScore,\n    ai_source: res.ai_source,\n    fallback_reason: res.fallback_reason,\n    ai_summary: res.ai_summary,\n    summary: res.ai_summary,\n    rebalance_suggestions: res.rebalance_suggestions,\n    overtime_reduction_plan: res.overtime_reduction_plan,\n    forecast_summary: {\n      ...ctx.forecast_summary,\n      ai_source: res.ai_source,\n      rebalance_suggestions: res.rebalance_suggestions,\n      overtime_reduction_plan: res.overtime_reduction_plan\n    }\n  }\n}];"
+      },
+      "id": "334d60b8-447e-51cf-87f7-336595410bfc",
+      "name": "Code - Validate AI & Fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2300,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO reports (\n  project_id,\n  report_type,\n  risk_score,\n  ai_summary,\n  summary,\n  metrics,\n  forecast_summary\n)\nVALUES (\n  $1::uuid,\n  'BURNOUT_WARNING',\n  $2::numeric(5,2),\n  $3::text,\n  $4::text,\n  $5::jsonb,\n  $6::jsonb\n)\nRETURNING id, project_id, report_type, risk_score, created_at;",
+        "options": {
+          "queryReplacement": "={{ [ $json.project_id, $json.burn_rate_score, $json.ai_summary, $json.summary, JSON.stringify($json.metrics || {}), JSON.stringify($json.forecast_summary || {}) ] }}"
+        }
+      },
+      "id": "a92ec723-2059-56cc-91fb-3b6f058c44f3",
+      "name": "Postgres - Save Burn Rate Report",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2520,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO activity_history (task_id, action_type, old_value, new_value, metadata)\nSELECT t.id, 'BURN_RATE_WARNING', NULL, $2::varchar(100), $3::jsonb\nFROM tasks t\nWHERE t.id = NULLIF($1, '')::uuid;",
+        "options": {
+          "queryReplacement": "={{ [ $('Code - Validate AI & Fallback').first().json.top_task_id || '', $('Code - Validate AI & Fallback').first().json.level + ' (' + $('Code - Validate AI & Fallback').first().json.burn_rate_score + '%)', JSON.stringify({ report_id: $('Postgres - Save Burn Rate Report').first().json.id, flow: 'flow12_burn_rate', ai_source: $('Code - Validate AI & Fallback').first().json.ai_source }) ] }}"
+        }
+      },
+      "id": "a1e1b793-d671-501c-8394-02531c8ce4b7",
+      "name": "Postgres - Log Burn Activity",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2740,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COUNT(*)::int AS sent_count\nFROM email_notifications\nWHERE flow_name = 'flow12_burn_rate'\n  AND dedup_key = $1::varchar(255)\n  AND status = 'SENT'\n  AND sent_at >= NOW() - INTERVAL '24 hours';",
+        "options": {
+          "queryReplacement": "={{ [ $('Code - Validate AI & Fallback').first().json.dedup_key ] }}"
+        }
+      },
+      "id": "8ec5aab5-bba5-5da9-a385-71e0b87da0a2",
+      "name": "Postgres - Check Email Cooldown (24h)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3020,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f12-cond-send",
+              "leftValue": "={{ Number($json.sent_count || 0) === 0 || $('Code - Validate AI & Fallback').first().json.force === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "33911124-bebc-5d25-8e5b-84d59a9f0efb",
+      "name": "IF - Can Send Alert Email",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3240,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Code - Validate AI & Fallback').first().json;\nconst m = d.metrics;\nconst badgeColor = d.level === 'CRITICAL' ? '#dc2626' : '#d97706';\nconst emails = [];\n\nconst overRows = d.overloaded_members.map(mb => `\n  <tr>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;\"><strong>${mb.full_name}</strong></td>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;text-align:center;\">${mb.logged_hours_7d}h / ${mb.weekly_capacity_hours}h</td>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;text-align:center;\">${mb.utilization_pct}%</td>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;text-align:center;\">${mb.active_tasks} task</td>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;color:${mb.level === 'CRITICAL' ? '#dc2626' : '#d97706'};font-weight:bold;\">${mb.level}</td>\n  </tr>`).join('');\n\nconst li = (arr) => (arr || []).map(x => `<li>${x}</li>`).join('');\n\n// 1. Email tổng hợp cho PM / Trưởng nhóm\nconst pmHtml = `\n<div style=\"font-family:Arial,sans-serif;max-width:680px;margin:auto;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;\">\n  <div style=\"background:${badgeColor};color:#fff;padding:16px 20px;\">\n    <h2 style=\"margin:0;font-size:18px;\">Cảnh báo Burn Rate & Overtime (Luồng 12)</h2>\n    <p style=\"margin:6px 0 0;font-size:13px;\">Dự án: <strong>${d.project_name}</strong> | Mức: <strong>${d.level} (${d.burn_rate_score}/100)</strong></p>\n  </div>\n  <div style=\"padding:20px;color:#1f2937;\">\n    <p style=\"margin-top:0;\">${d.ai_summary}</p>\n    <p style=\"font-size:13px;color:#4b5563;\">\n      Giờ đã dùng: <strong>${m.total_logged_hours}/${m.total_estimated_hours}h (${m.burn_rate_pct}%)</strong> |\n      Chi phí: <strong>${m.actual_cost}/${m.estimated_cost}</strong>\n    </p>\n    <h3 style=\"font-size:14px;margin-bottom:6px;\">Nhân sự quá tải / overtime</h3>\n    <table style=\"width:100%;border-collapse:collapse;font-size:12px;\">\n      <thead><tr style=\"background:#f9fafb;\"><th style=\"padding:8px;border:1px solid #e5e7eb;text-align:left;\">Nhân sự</th><th style=\"padding:8px;border:1px solid #e5e7eb;\">Giờ 7d / Cap</th><th style=\"padding:8px;border:1px solid #e5e7eb;\">Utilization</th><th style=\"padding:8px;border:1px solid #e5e7eb;\">Task mở</th><th style=\"padding:8px;border:1px solid #e5e7eb;\">Mức</th></tr></thead>\n      <tbody>${overRows || '<tr><td colspan=\"5\" style=\"padding:8px;text-align:center;\">Cảnh báo do burn rate ngân sách giờ dự án cao.</td></tr>'}</tbody>\n    </table>\n    <h3 style=\"font-size:14px;margin:14px 0 6px;\">Đề xuất san tải</h3>\n    <ul style=\"font-size:13px;margin-top:0;\">${li(d.rebalance_suggestions)}</ul>\n    <h3 style=\"font-size:14px;margin:12px 0 6px;\">Kế hoạch giảm overtime</h3>\n    <ul style=\"font-size:13px;margin-top:0;\">${li(d.overtime_reduction_plan)}</ul>\n  </div>\n</div>`;\n\nemails.push({\n  json: {\n    to: d.pm_emails.join(', '),\n    recipient_role: 'PROJECT_LEADER',\n    task_title: `${d.project_name} (${d.level})`,\n    subject: `[${d.level}] Burn Rate & Overtime: ${d.project_name} (${m.burn_rate_pct}%)`,\n    text: d.ai_summary,\n    html: pmHtml,\n    project_id: d.project_id,\n    flow_name: 'flow12_burn_rate',\n    dedup_key: d.dedup_key,\n    payload_summary: { role: 'PM', level: d.level, burn_rate_pct: m.burn_rate_pct, ai_source: d.ai_source }\n  }\n});\n\n// 2. Email nhắc nhở riêng cho từng thành viên đang overtime & bật nhận email\nfor (const mb of d.overloaded_members) {\n  if (!mb.email || !mb.email_notifications) continue;\n  const mbHtml = `\n  <div style=\"font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #fed7aa;border-radius:10px;padding:20px;color:#1f2937;\">\n    <h2 style=\"color:${badgeColor};margin-top:0;font-size:18px;\">Nhắc nhở cân bằng tải công việc</h2>\n    <p>Chào <strong>${mb.full_name}</strong>,</p>\n    <p>Hệ thống ghi nhận bạn đang ở mức tải <strong>${mb.level}</strong> trong dự án <strong>${d.project_name}</strong>:</p>\n    <ul style=\"font-size:13px;\">\n      <li>Giờ làm 7 ngày qua: <strong>${mb.logged_hours_7d}h</strong> / công suất ${mb.weekly_capacity_hours}h (utilization ${mb.utilization_pct}%)</li>\n      <li>Số task đang mở: <strong>${mb.active_tasks} task</strong> (${mb.active_points} story points)</li>\n      <li>Giờ vượt công suất (overtime): <strong>${mb.overtime_hours}h</strong></li>\n    </ul>\n    <p style=\"font-size:13px;\">Vui lòng trao đổi với PM nếu cần hỗ trợ san tải bớt công việc để tránh burnout.</p>\n  </div>`;\n\n  emails.push({\n    json: {\n      to: mb.email,\n      recipient_role: 'OVERTIME_MEMBER',\n      task_title: `${d.project_name} - ${mb.full_name}`,\n      subject: `[Lưu ý tải công việc] ${mb.full_name} đang ở mức ${mb.level} (${mb.utilization_pct}%)`,\n      text: `Bạn đang ở mức tải ${mb.level} (${mb.utilization_pct}%). Vui lòng liên hệ PM để cân bằng công việc.`,\n      html: mbHtml,\n      project_id: d.project_id,\n      flow_name: 'flow12_burn_rate',\n      dedup_key: d.dedup_key,\n      payload_summary: { role: 'MEMBER', member_id: mb.member_id, level: mb.level, utilization_pct: mb.utilization_pct }\n    }\n  });\n}\n\nreturn emails;"
+      },
+      "id": "726bf24b-0028-5117-98de-ed0cce0d5153",
+      "name": "Code - Render PM & Member Emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3480,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.NEXT_APP_URL || 'http://host.docker.internal:3000').replace(/\\/$/, '') + '/api/mail/send' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-N8N-Secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET || '' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $json.to, subject: $json.subject, text: $json.text, html: $json.html, recipient_role: $json.recipient_role, task_title: $json.task_title }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "c1124da1-087e-5823-8a48-047ea0882ec1",
+      "name": "HTTP - Send Burn Alert Emails",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3700,
+        -40
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const reqItems = $('Code - Render PM & Member Emails').all().map(i => i.json);\nconst resItems = $input.all().map(i => i.json);\n\nreturn resItems.map((res, idx) => {\n  const req = reqItems[idx] || reqItems[0] || {};\n  const ok = res?.success === true && !res?.error;\n  return {\n    json: {\n      project_id: req.project_id || null,\n      flow_name: req.flow_name || 'flow12_burn_rate',\n      recipient_email: req.to || 'unknown',\n      subject: req.subject || 'Burn Rate Warning',\n      dedup_key: req.dedup_key || 'unknown',\n      status: ok ? 'SENT' : 'FAILED',\n      error_message: ok ? null : String(res?.error?.message || res?.error || 'Email API returned failure'),\n      payload_summary: req.payload_summary || {}\n    }\n  };\n});"
+      },
+      "id": "b54cf583-4171-5ca1-b85e-7efb4668e70f",
+      "name": "Code - Build Email Logs Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3920,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO email_notifications (\n  project_id, flow_name, recipient_email, subject, dedup_key, status, error_message, payload_summary\n)\nVALUES (\n  NULLIF($1, '')::uuid, $2::varchar(64), $3::varchar(255), $4::text, $5::varchar(255), $6::varchar(24), $7::text, $8::jsonb\n);",
+        "options": {
+          "queryReplacement": "={{ [ $json.project_id || '', $json.flow_name, $json.recipient_email, $json.subject, $json.dedup_key, $json.status, $json.error_message, JSON.stringify($json.payload_summary || {}) ] }}"
+        }
+      },
+      "id": "64cdd262-6dfe-5f1c-85cf-814925bcf9c9",
+      "name": "Postgres - Log Email Notification",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        4140,
+        -40
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO email_notifications (\n  project_id, flow_name, recipient_email, subject, dedup_key, status, error_message, payload_summary\n)\nVALUES (\n  NULLIF($1, '')::uuid, 'flow12_burn_rate', $2::varchar(255), $3::text, $4::varchar(255), 'SKIPPED', 'Cooldown 24h đang hiệu lực', $5::jsonb\n);",
+        "options": {
+          "queryReplacement": "={{ [ $('Code - Validate AI & Fallback').first().json.project_id || '', ($('Code - Validate AI & Fallback').first().json.pm_emails || ['pm@productivity.local']).join(', '), '[' + $('Code - Validate AI & Fallback').first().json.level + '] ' + $('Code - Validate AI & Fallback').first().json.project_name, $('Code - Validate AI & Fallback').first().json.dedup_key, JSON.stringify({ level: $('Code - Validate AI & Fallback').first().json.level, burn_rate_score: $('Code - Validate AI & Fallback').first().json.burn_rate_score }) ] }}"
+        }
+      },
+      "id": "f20bfad9-c1af-5cbf-9e15-8e4e02b88ffe",
+      "name": "Postgres - Log Email Skipped (24h)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3600,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Code - Validate AI & Fallback').first().json;\nconst report = $('Postgres - Save Burn Rate Report').isExecuted ? $('Postgres - Save Burn Rate Report').first().json : null;\nlet emailSummary = { status: 'SKIPPED', sent: 0, failed: 0 };\nif ($('Code - Build Email Logs Status').isExecuted) {\n  const logs = $('Code - Build Email Logs Status').all().map(i => i.json);\n  const sent = logs.filter(l => l.status === 'SENT').length;\n  const failed = logs.filter(l => l.status === 'FAILED').length;\n  emailSummary = { status: sent > 0 && failed === 0 ? 'SENT' : (sent > 0 ? 'PARTIAL' : 'FAILED'), sent, failed, total: logs.length };\n} else if ($('Postgres - Log Email Skipped (24h)').isExecuted) {\n  emailSummary = { status: 'SKIPPED_COOLDOWN', sent: 0, failed: 0 };\n}\n\nreturn [{\n  json: {\n    ok: true,\n    flow: 'flow12_burn_rate',\n    trigger_source: d.trigger_source,\n    project_id: d.project_id,\n    project_name: d.project_name,\n    report_id: report?.id || null,\n    level: d.level,\n    burn_rate_score: d.burn_rate_score,\n    ai_source: d.ai_source,\n    email_status: emailSummary.status,\n    email_summary: emailSummary,\n    metrics: d.metrics,\n    summary: d.summary\n  }\n}];"
+      },
+      "id": "588e7dd3-5ef2-50eb-9463-d949bad09bad",
+      "name": "Code - Build Response Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4500,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "88e4f517-083d-582d-b397-33680a289466",
+      "name": "Respond - 200 JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        4740,
+        140
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule - Every 4 Hours": {
+      "main": [
+        [
+          {
+            "node": "Code - Init Schedule Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Init Schedule Context": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Fetch Project Hour Budget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Burn Rate": {
+      "main": [
+        [
+          {
+            "node": "Code - Verify Webhook Secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Verify Webhook Secret": {
+      "main": [
+        [
+          {
+            "node": "IF - Webhook Authorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Webhook Authorized": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Fetch Project Hour Budget",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Fetch Project Hour Budget": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Fetch Member Workload & Overtime",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Fetch Member Workload & Overtime": {
+      "main": [
+        [
+          {
+            "node": "Code - Compute Burn Rate & Overtime",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Compute Burn Rate & Overtime": {
+      "main": [
+        [
+          {
+            "node": "IF - Has Burn or Overtime Warning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Has Burn or Overtime Warning": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Gemini Rebalance Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - Build Normal Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Normal Response": {
+      "main": [
+        [
+          {
+            "node": "Respond - 200 JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Gemini Rebalance Prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini - Advise Load Rebalance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini - Advise Load Rebalance": {
+      "main": [
+        [
+          {
+            "node": "Code - Validate AI & Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Validate AI & Fallback": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Save Burn Rate Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Save Burn Rate Report": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Log Burn Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Burn Activity": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Check Email Cooldown (24h)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Check Email Cooldown (24h)": {
+      "main": [
+        [
+          {
+            "node": "IF - Can Send Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Can Send Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Code - Render PM & Member Emails",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres - Log Email Skipped (24h)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Render PM & Member Emails": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Send Burn Alert Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Send Burn Alert Emails": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Email Logs Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Email Logs Status": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Log Email Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Email Notification": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Response Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Email Skipped (24h)": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Response Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Response Payload": {
+      "main": [
+        [
+          {
+            "node": "Respond - 200 JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Asia/Ho_Chi_Minh"
+  },
+  "versionId": "9ca829dc-f04d-57a2-9058-ac5f81e44e0e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ba2ff6236c53cc3094a25409901a5f23d54d6d0427ae4975062e6154d2291e5f"
+  },
+  "nodeGroups": [],
+  "id": "QQ7xmk7eorhbXYhJ",
+  "tags": []
+}

@@ -1,0 +1,766 @@
+{
+  "name": "Flow 7 - AI Bottleneck Diagnostic",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "flow7-diagnostic",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "f7-node-webhook-auto",
+      "name": "Webhook - Auto Diagnostic",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        120
+      ],
+      "webhookId": "flow7-diagnostic"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 4
+            }
+          ]
+        }
+      },
+      "id": "801c590a-4243-439a-8169-398f96f13024",
+      "name": "Schedule - Every 4 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        368
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "8bb220d0-33a1-42cd-bed9-83068b944e9f",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=http://host.docker.internal:3000/api/diagnostics/collect{{ ($json.body?.project_id || $json.query?.project_id) ? '?project_id=' + ($json.body?.project_id || $json.query?.project_id) : '' }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "0aa50f11-738d-4ff4-8cf0-96274c53822f",
+      "name": "HTTP - Collect All Data",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        272,
+        464
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-has-tasks",
+              "leftValue": "={{ $json.summary.total_tasks }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0c418024-c3a9-421a-9264-6c30f17720a7",
+      "name": "IF - Has Data",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        512,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== NODE 5: Phân tích Bottleneck từ dữ liệu thô =====\nconst data = $input.first().json;\nconst targetProjectId = data.target_project_id || null;\n\nlet forceRun = false;\ntry {\n  const wh = $('Webhook - Auto Diagnostic').first().json;\n  if (wh && (wh.body?.force === true || wh.query?.force === 'true')) {\n    forceRun = true;\n  }\n} catch (e) {\n  // Không chạy từ Webhook (Schedule hoặc Manual)\n}\n\nconst tasks = data.tasks || [];\nconst members = data.members || [];\nconst stuckTasks = data.stuck_tasks || [];\nconst overdueTasks = data.overdue_tasks || [];\nconst projects = data.projects || [];\nconst recentDiagnostics = data.recent_diagnostics || [];\n\n// === 1. STUCK TASKS ANALYSIS ===\nconst stuckAnalysis = stuckTasks.map(t => {\n  const inactiveHours = parseFloat(t.inactive_hours) || 0;\n  let severity = 'MEDIUM';\n  if (inactiveHours >= 72 || t.priority === 'URGENT') severity = 'CRITICAL';\n  else if (inactiveHours >= 48 || t.priority === 'HIGH') severity = 'HIGH';\n  \n  const isOverdue = t.due_date ? new Date(t.due_date) < new Date() : false;\n  if (isOverdue) severity = 'CRITICAL';\n\n  return {\n    task_id: t.task_id,\n    title: t.title,\n    status: t.status,\n    priority: t.priority,\n    assignee_name: t.assignee_name || 'Chưa gán',\n    assignee_id: t.assignee_id,\n    project_name: t.project_name,\n    project_id: t.project_id,\n    inactive_hours: inactiveHours,\n    due_date: t.due_date,\n    is_overdue: isOverdue,\n    severity: severity\n  };\n});\n\n// === 2. OVERDUE TASKS ANALYSIS ===\nconst overdueAnalysis = overdueTasks.map(t => {\n  const overdueDays = parseFloat(t.overdue_days) || 0;\n  let severity = 'MEDIUM';\n  if (overdueDays >= 7 || t.priority === 'URGENT') severity = 'CRITICAL';\n  else if (overdueDays >= 3 || t.priority === 'HIGH') severity = 'HIGH';\n  else if (overdueDays >= 1) severity = 'MEDIUM';\n  else severity = 'LOW';\n\n  return {\n    task_id: t.task_id,\n    title: t.title,\n    status: t.status,\n    priority: t.priority,\n    assignee_name: t.assignee_name || 'Chưa gán',\n    assignee_id: t.assignee_id,\n    project_name: t.project_name,\n    project_id: t.project_id,\n    overdue_days: overdueDays,\n    due_date: t.due_date,\n    severity: severity\n  };\n});\n\n// === 3. MEMBER WORKLOAD ANALYSIS ===\nconst workloadAnalysis = members.map(m => {\n  const activeCount = parseInt(m.active_task_count) || 0;\n  const maxWorkload = parseInt(m.max_workload) || 5;\n  const utilizationRate = maxWorkload > 0 ? Math.round((activeCount / maxWorkload) * 100) : 0;\n  const overdueCount = parseInt(m.overdue_task_count) || 0;\n  const activePoints = parseInt(m.active_story_points) || 0;\n\n  let isOverloaded = false;\n  let severity = 'LOW';\n  if (activeCount > maxWorkload) {\n    isOverloaded = true;\n    severity = activeCount >= maxWorkload * 1.5 ? 'CRITICAL' : 'HIGH';\n  } else if (utilizationRate >= 80) {\n    severity = 'MEDIUM';\n  }\n\n  return {\n    member_id: m.member_id,\n    full_name: m.full_name,\n    email: m.email,\n    skills: m.skills,\n    max_workload: maxWorkload,\n    active_task_count: activeCount,\n    completed_task_count: parseInt(m.completed_task_count) || 0,\n    overdue_task_count: overdueCount,\n    active_story_points: activePoints,\n    utilization_rate: utilizationRate,\n    is_overloaded: isOverloaded,\n    productivity_score: parseFloat(m.productivity_score) || 100,\n    severity: severity\n  };\n});\n\n// === 4. WORKLOAD IMBALANCE ANALYSIS ===\nconst taskCounts = workloadAnalysis.map(m => m.active_task_count);\nconst avgTasks = taskCounts.length > 0 ? taskCounts.reduce((a, b) => a + b, 0) / taskCounts.length : 0;\nconst maxTasks = Math.max(...taskCounts, 0);\nconst minTasks = taskCounts.length > 0 ? Math.min(...taskCounts) : 0;\nconst imbalanceRatio = avgTasks > 0 ? Math.round(((maxTasks - minTasks) / avgTasks) * 100) : 0;\n\nlet imbalanceSeverity = 'LOW';\nif (imbalanceRatio >= 150) imbalanceSeverity = 'CRITICAL';\nelse if (imbalanceRatio >= 100) imbalanceSeverity = 'HIGH';\nelse if (imbalanceRatio >= 50) imbalanceSeverity = 'MEDIUM';\n\n// === 5. PROJECT HEALTH SUMMARY ===\nconst projectHealth = projects.map(p => {\n  const totalTasks = parseInt(p.total_tasks) || 0;\n  const doneTasks = parseInt(p.done_tasks) || 0;\n  const bottleneckTasks = parseInt(p.bottleneck_tasks) || 0;\n  const overduePTasks = parseInt(p.overdue_tasks) || 0;\n  const completionRate = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;\n  const bottleneckRate = totalTasks > 0 ? Math.round((bottleneckTasks / totalTasks) * 100) : 0;\n\n  return {\n    project_id: p.project_id,\n    project_name: p.name,\n    status: p.status,\n    deadline: p.deadline,\n    total_tasks: totalTasks,\n    done_tasks: doneTasks,\n    in_progress_tasks: parseInt(p.in_progress_tasks) || 0,\n    todo_tasks: parseInt(p.todo_tasks) || 0,\n    bottleneck_tasks: bottleneckTasks,\n    overdue_tasks: overduePTasks,\n    completion_rate: completionRate,\n    bottleneck_rate: bottleneckRate\n  };\n});\n\nconst singleProjectId = taskList => {\n  if (targetProjectId) return targetProjectId;\n  const projectIds = [...new Set(taskList.map(task => task.project_id).filter(Boolean))];\n  return projectIds.length === 1 ? projectIds[0] : (projects.length === 1 ? projects[0].project_id : null);\n};\n\nconst defaultPid = targetProjectId || (projects.length === 1 ? projects[0].project_id : null);\n\n// === BUILD ISSUES LIST ===\nconst issues = [];\n\nif (stuckAnalysis.length > 0) {\n  const worstSeverity = stuckAnalysis.some(t => t.severity === 'CRITICAL') ? 'CRITICAL' :\n                        stuckAnalysis.some(t => t.severity === 'HIGH') ? 'HIGH' : 'MEDIUM';\n  issues.push({\n    type: 'STUCK_TASKS',\n    project_id: singleProjectId(stuckAnalysis),\n    severity: worstSeverity,\n    count: stuckAnalysis.length,\n    details: stuckAnalysis\n  });\n}\n\nif (overdueAnalysis.length > 0) {\n  const worstSeverity = overdueAnalysis.some(t => t.severity === 'CRITICAL') ? 'CRITICAL' :\n                        overdueAnalysis.some(t => t.severity === 'HIGH') ? 'HIGH' : 'MEDIUM';\n  issues.push({\n    type: 'OVERDUE_DEADLINE',\n    project_id: singleProjectId(overdueAnalysis),\n    severity: worstSeverity,\n    count: overdueAnalysis.length,\n    details: overdueAnalysis\n  });\n}\n\nconst overloadedMembers = workloadAnalysis.filter(m => m.is_overloaded);\nif (overloadedMembers.length > 0) {\n  const worstSeverity = overloadedMembers.some(m => m.severity === 'CRITICAL') ? 'CRITICAL' : 'HIGH';\n  issues.push({\n    type: 'MEMBER_OVERLOAD',\n    project_id: defaultPid,\n    severity: worstSeverity,\n    count: overloadedMembers.length,\n    details: overloadedMembers\n  });\n}\n\nif (imbalanceRatio >= 50 && members.length >= 2) {\n  issues.push({\n    type: 'WORKLOAD_IMBALANCE',\n    project_id: defaultPid,\n    severity: imbalanceSeverity,\n    count: 1,\n    details: {\n      avg_tasks: Math.round(avgTasks * 10) / 10,\n      max_tasks: maxTasks,\n      min_tasks: minTasks,\n      imbalance_ratio: imbalanceRatio,\n      member_workloads: workloadAnalysis\n    }\n  });\n}\n\nconst newIssues = forceRun ? issues : issues.filter(i => {\n  const recentSame = recentDiagnostics.find(d =>\n    d.diagnostic_type === i.type && (d.project_id || null) === (i.project_id || null)\n  );\n  if (!recentSame) return true;\n  const severityOrder = { 'LOW': 0, 'MEDIUM': 1, 'HIGH': 2, 'CRITICAL': 3 };\n  return severityOrder[i.severity] > severityOrder[recentSame.severity];\n});\n\nreturn [{\n  json: {\n    target_project_id: defaultPid,\n    has_issues: newIssues.length > 0,\n    total_issues: newIssues.length,\n    issues: newIssues,\n    all_analysis: {\n      tasks: tasks,\n      stuck_tasks: stuckAnalysis,\n      overdue_tasks: overdueAnalysis,\n      workload: workloadAnalysis,\n      project_health: projectHealth,\n      imbalance: {\n        ratio: imbalanceRatio,\n        severity: imbalanceSeverity,\n        avg_tasks: Math.round(avgTasks * 10) / 10,\n        max_tasks: maxTasks,\n        min_tasks: minTasks\n      }\n    },\n    raw_summary: data.summary,\n    analyzed_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "d1f4b784-ad16-4559-ab3e-01fe9135e58a",
+      "name": "Code - Analyze Bottlenecks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        752,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-has-issues",
+              "leftValue": "={{ $json.has_issues }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "32d3a845-19cb-4bcd-93ba-131b6ba5cdce",
+      "name": "IF - Has Issues",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        992,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== NODE 7: Chuẩn bị prompt cho AI =====\nconst data = $input.first().json;\nconst issues = data.issues;\nconst analysis = data.all_analysis;\n\n// Build context string cho AI\nlet context = '=== DỮ LIỆU PHÂN TÍCH BOTTLENECK CỦA DỰ ÁN ===\\n\\n';\n\n// 1. Stuck Tasks\nif (analysis.stuck_tasks.length > 0) {\n  context += '--- TASK BỊ STUCK (Không cập nhật > 24 giờ) ---\\n';\n  analysis.stuck_tasks.forEach((t, i) => {\n    context += `${i+1}. task_id=${t.task_id} project_id=${t.project_id} project=${t.project_name} \"${t.title}\" - Status: ${t.status}, Priority: ${t.priority}, `;\n    context += `Assignee: ${t.assignee_name}, Inactive: ${t.inactive_hours} giờ`;\n    if (t.is_overdue) context += ' [ĐÃ QUÁ HẠN!]';\n    context += `\\n`;\n  });\n  context += '\\n';\n}\n\n// 2. Overdue Tasks\nif (analysis.overdue_tasks.length > 0) {\n  context += '--- TASK QUÁ HẠN ---\\n';\n  analysis.overdue_tasks.forEach((t, i) => {\n    context += `${i+1}. \"${t.title}\" - Status: ${t.status}, Priority: ${t.priority}, `;\n    context += `Assignee: ${t.assignee_name}, Quá hạn: ${t.overdue_days} ngày\\n`;\n  });\n  context += '\\n';\n}\n\n// 3. Member Workload\ncontext += '--- WORKLOAD CỦA CÁC THÀNH VIÊN ---\\n';\nanalysis.workload.forEach((m, i) => {\n  context += `${i+1}. member_id=${m.member_id} ${m.full_name}: ${m.active_task_count}/${m.max_workload} tasks `;\n  context += `(${m.utilization_rate}% utilization), ${m.overdue_task_count} overdue, `;\n  context += `${m.active_story_points} story points`;\n  if (m.is_overloaded) context += ' [QUÁ TẢI!]';\n  context += `\\n`;\n});\ncontext += '\\n';\n\n// 4. Workload Imbalance\ncontext += `--- CÂN BẰNG WORKLOAD ---\\n`;\ncontext += `Trung bình: ${analysis.imbalance.avg_tasks} tasks/member, `;\ncontext += `Cao nhất: ${analysis.imbalance.max_tasks}, Thấp nhất: ${analysis.imbalance.min_tasks}, `;\ncontext += `Tỷ lệ mất cân bằng: ${analysis.imbalance.ratio}%\\n\\n`;\n\n// 5. Project Health\ncontext += '--- SỨC KHỎE DỰ ÁN ---\\n';\nanalysis.project_health.forEach((p, i) => {\n  context += `${i+1}. \"${p.project_name}\" - Completion: ${p.completion_rate}%, `;\n  context += `Bottleneck: ${p.bottleneck_tasks}/${p.total_tasks} tasks, `;\n  context += `Overdue: ${p.overdue_tasks} tasks, Deadline: ${p.deadline}\\n`;\n});\n\n// Build issues summary\nlet issuesSummary = '\\n=== CÁC VẤN ĐỀ PHÁT HIỆN ===\\n';\nissues.forEach((issue, i) => {\n  issuesSummary += `${i+1}. [${issue.severity}] ${issue.type}: ${issue.count} items\\n`;\n});\n\nconst prompt = `Bạn là AI Bottleneck Diagnostic Expert cho hệ thống quản lý dự án.\n\nDựa trên dữ liệu thực tế sau, hãy phân tích chi tiết các bottleneck và đưa ra giải pháp.\n\n${context}\n${issuesSummary}\n\nHãy trả về KẾT QUẢ PHÂN TÍCH dưới dạng JSON array, mỗi phần tử là một diagnostic report theo format SAU (KHÔNG thêm markdown, KHÔNG thêm text ngoài JSON):\n\n[\n  {\n    \"diagnostic_type\": \"STUCK_TASKS | OVERDUE_DEADLINE | MEMBER_OVERLOAD | WORKLOAD_IMBALANCE\",\n    \"severity\": \"LOW | MEDIUM | HIGH | CRITICAL\",\n    \"title\": \"Tiêu đề ngắn gọn mô tả vấn đề (tiếng Việt)\",\n    \"description\": \"Phân tích chi tiết nguyên nhân gốc rễ (root cause) của vấn đề (tiếng Việt)\",\n    \"evidence\": [\n      { \"type\": \"metric\", \"detail\": \"Mô tả bằng chứng cụ thể\" }\n    ],\n    \"recommendations\": [\n      { \"action\": \"Hành động cụ thể cần thực hiện\", \"priority\": \"HIGH\", \"detail\": \"Chi tiết cách thực hiện\" }\n    ],\n    \"affected_tasks\": [\n      { \"task_id\": \"uuid-of-task\", \"title\": \"Tên task\" }\n    ],\n    \"affected_members\": [\n      { \"member_id\": \"uuid-of-member\", \"name\": \"Tên member\" }\n    ]\n  }\n]\n\nLưu ý:\n- Chỉ tạo diagnostic cho các vấn đề thực sự nghiêm trọng, không tạo nếu mọi thứ bình thường.\n- Mỗi diagnostic phải có ít nhất 1 evidence và 1 recommendation.\n- severity phải phản ánh đúng mức độ nghiêm trọng dựa trên dữ liệu.\n- affected_tasks và affected_members phải chứa ID thực từ dữ liệu được cung cấp.\n- Trả về JSON array THUẦN TÚY, không có markdown code block, không có text giải thích.`;\n\nreturn [{\n  json: {\n    prompt: prompt,\n    issues: issues,\n    analysis: analysis,\n    raw_summary: data.raw_summary\n  }\n}];"
+      },
+      "id": "e174bf71-7793-4cf2-8e0a-dd7f0f48d4cd",
+      "name": "Code - Build AI Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=AIzaSyBfrfy4-2mK7W9k4Hfi2cvq2GrFKLaS6lI",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { contents: [ { parts: [ { text: .prompt } ] } ] } }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "7c0062d0-5c2f-477f-a98f-e2ad92b5d31e",
+      "name": "HTTP - AI Analysis (Gemini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1488,
+        272
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== NODE 9: Parse và validate AI response =====\nconst input = $input.first().json;\nconst issues = $('Code - Build AI Prompt').first().json.issues;\nconst analysis = $('Code - Build AI Prompt').first().json.analysis;\n\ntry {\n  // Lấy content từ AI response\n  let aiContent = '';\n  if (input.candidates && input.candidates.length > 0) {\n    aiContent = input.candidates[0].content?.parts?.[0]?.text || \"\";\n  } else if (input.choices && input.choices.length > 0) {\n    aiContent = input.choices[0].message?.content || '';\n  } else if (input.message?.content) {\n    aiContent = input.message.content;\n  } else if (typeof input === 'string') {\n    aiContent = input;\n  }\n\n  if (!aiContent || aiContent.trim().length === 0) {\n    throw new Error('AI trả về response rỗng');\n  }\n\n  // Clean markdown code blocks nếu có\n  let cleanContent = aiContent.trim();\n  if (cleanContent.startsWith('```json')) {\n    cleanContent = cleanContent.replace(/^```json\\s*/, '').replace(/```\\s*$/, '');\n  } else if (cleanContent.startsWith('```')) {\n    cleanContent = cleanContent.replace(/^```\\s*/, '').replace(/```\\s*$/, '');\n  }\n  cleanContent = cleanContent.trim();\n\n  // Parse JSON\n  let diagnostics = JSON.parse(cleanContent);\n\n  // Ensure it's an array\n  if (!Array.isArray(diagnostics)) {\n    if (diagnostics.diagnostics && Array.isArray(diagnostics.diagnostics)) {\n      diagnostics = diagnostics.diagnostics;\n    } else {\n      diagnostics = [diagnostics];\n    }\n  }\n\n  // Validate each diagnostic\n  const validTypes = ['STUCK_TASKS', 'OVERDUE_DEADLINE', 'MEMBER_OVERLOAD', 'WORKLOAD_IMBALANCE', 'GENERAL'];\n  const validSeverities = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];\n  const validTaskIds = new Set((analysis.tasks || []).map(task => task.task_id));\n  const validMemberIds = new Set((analysis.workload || []).map(member => member.member_id));\n\n  const validDiagnostics = diagnostics\n    .filter(d => d && typeof d === 'object')\n    .map(d => {\n      // Normalize type\n      let diagType = (d.diagnostic_type || 'GENERAL').toUpperCase();\n      if (!validTypes.includes(diagType)) diagType = 'GENERAL';\n\n      // Normalize severity\n      let severity = (d.severity || 'MEDIUM').toUpperCase();\n      if (!validSeverities.includes(severity)) severity = 'MEDIUM';\n\n      return {\n        diagnostic_type: diagType,\n        severity: severity,\n        title: d.title || 'Bottleneck detected',\n        description: d.description || 'No description provided',\n        evidence: Array.isArray(d.evidence) ? d.evidence : [],\n        recommendations: Array.isArray(d.recommendations) ? d.recommendations : [],\n        affected_tasks: Array.isArray(d.affected_tasks) ? d.affected_tasks.filter(task => task && validTaskIds.has(task.task_id)).map(task => ({ task_id: task.task_id, title: task.title || '' })) : [],\n        affected_members: Array.isArray(d.affected_members) ? d.affected_members.filter(member => member && validMemberIds.has(member.member_id)).map(member => ({ member_id: member.member_id, name: member.name || '' })) : []\n      };\n    })\n    .filter(d => typeof d.title === 'string' && d.title.trim() && typeof d.description === 'string' && d.description.trim() && d.evidence.length > 0 && d.recommendations.length > 0);\n\n  if (validDiagnostics.length === 0) {\n    throw new Error('Không có diagnostic hợp lệ sau khi validate');\n  }\n\n  return [{\n    json: {\n      parse_success: true,\n      diagnostics: validDiagnostics,\n      diagnostics_count: validDiagnostics.length,\n      ai_raw_response: aiContent\n    }\n  }];\n\n} catch (error) {\n  // Fallback: tạo diagnostic từ dữ liệu phân tích (không cần AI)\n  const fallbackDiagnostics = [];\n\n  issues.forEach(issue => {\n    const diag = {\n      diagnostic_type: issue.type,\n      severity: issue.severity,\n      title: '',\n      description: '',\n      evidence: [],\n      recommendations: [],\n      affected_tasks: [],\n      affected_members: []\n    };\n\n    switch (issue.type) {\n      case 'STUCK_TASKS':\n        diag.title = `${issue.count} task(s) bị stuck cần xử lý`;\n        diag.description = `Phát hiện ${issue.count} task không có hoạt động trong hơn 24 giờ.`;\n        diag.evidence = issue.details.map(t => ({\n          type: 'stuck_task',\n          detail: `Task \"${t.title}\" - inactive ${t.inactive_hours} giờ (${t.status})`\n        }));\n        diag.recommendations = [{ action: 'Review và reassign các task bị stuck', priority: 'HIGH', detail: 'Liên hệ assignee để xác nhận tình trạng' }];\n        diag.affected_tasks = issue.details.map(t => ({ task_id: t.task_id, title: t.title }));\n        diag.affected_members = [...new Map(issue.details.filter(t => t.assignee_id).map(t => [t.assignee_id, { member_id: t.assignee_id, name: t.assignee_name }])).values()];\n        break;\n      case 'OVERDUE_DEADLINE':\n        diag.title = `${issue.count} task(s) đã quá hạn deadline`;\n        diag.description = `Phát hiện ${issue.count} task đã vượt quá deadline mà chưa hoàn thành.`;\n        diag.evidence = issue.details.map(t => ({\n          type: 'overdue',\n          detail: `Task \"${t.title}\" - quá hạn ${t.overdue_days} ngày (${t.status})`\n        }));\n        diag.recommendations = [{ action: 'Ưu tiên hoàn thành các task quá hạn', priority: 'CRITICAL', detail: 'Xem xét reassign hoặc giảm scope' }];\n        diag.affected_tasks = issue.details.map(t => ({ task_id: t.task_id, title: t.title }));\n        diag.affected_members = [...new Map(issue.details.filter(t => t.assignee_id).map(t => [t.assignee_id, { member_id: t.assignee_id, name: t.assignee_name }])).values()];\n        break;\n      case 'MEMBER_OVERLOAD':\n        diag.title = `${issue.count} thành viên bị quá tải`;\n        diag.description = `Phát hiện ${issue.count} thành viên có số task vượt quá giới hạn workload.`;\n        diag.evidence = issue.details.map(m => ({\n          type: 'overload',\n          detail: `${m.full_name}: ${m.active_task_count}/${m.max_workload} tasks (${m.utilization_rate}%)`\n        }));\n        diag.recommendations = [{ action: 'Phân bổ lại task cho các thành viên ít việc hơn', priority: 'HIGH', detail: 'Dùng Workload Balancer để cân bằng' }];\n        diag.affected_members = issue.details.map(m => ({ member_id: m.member_id, name: m.full_name }));\n        break;\n      case 'WORKLOAD_IMBALANCE':\n        diag.title = `Mất cân bằng workload nghiêm trọng (${issue.details.imbalance_ratio}%)`;\n        diag.description = `Workload phân bố không đều giữa các thành viên.`;\n        diag.evidence = [{\n          type: 'imbalance',\n          detail: `Trung bình ${issue.details.avg_tasks} tasks, cao nhất ${issue.details.max_tasks}, thấp nhất ${issue.details.min_tasks}`\n        }];\n        diag.recommendations = [{ action: 'Cân bằng lại workload giữa các thành viên', priority: 'MEDIUM', detail: 'Chuyển task từ người nhiều sang người ít' }];\n        diag.affected_members = (issue.details.member_workloads || []).map(m => ({ member_id: m.member_id, name: m.full_name }));\n        break;\n    }\n\n    fallbackDiagnostics.push(diag);\n  });\n\n  return [{\n    json: {\n      parse_success: false,\n      parse_error: error.message,\n      diagnostics: fallbackDiagnostics,\n      diagnostics_count: fallbackDiagnostics.length,\n      ai_raw_response: 'FALLBACK - AI parse failed: ' + error.message\n    }\n  }];\n}"
+      },
+      "id": "9e7c5706-42d8-4f5d-9a88-a6afed9cd157",
+      "name": "Code - Parse AI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1728,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-has-diagnostics",
+              "leftValue": "={{ $json.diagnostics_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fd02f8e5-6886-484c-b92a-1b4a9655542e",
+      "name": "IF - Has Valid Diagnostics",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1968,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== NODE 11: Split diagnostics thành individual items =====\n// Mỗi diagnostic cần được gửi riêng lẻ đến API\nconst data = $input.first().json;\nconst diagnostics = data.diagnostics;\nconst aiRawResponse = data.ai_raw_response;\nconst analysis = $('Code - Analyze Bottlenecks').first().json.all_analysis;\n\n// Project-level reports inherit scope from detected tasks; team reports remain unscoped.\n\nconst items = diagnostics.map(d => {\n  const scopedTasks = d.diagnostic_type === 'STUCK_TASKS' ? analysis.stuck_tasks :\n    d.diagnostic_type === 'OVERDUE_DEADLINE' ? analysis.overdue_tasks : [];\n  const projectIds = [...new Set(scopedTasks.map(task => task.project_id).filter(Boolean))];\n  const projectId = projectIds.length === 1 ? projectIds[0] : null;\n\n  return {\n    json: {\n      project_id: projectId,\n      diagnostic_type: d.diagnostic_type,\n      severity: d.severity,\n      title: d.title,\n      description: d.description,\n      evidence: d.evidence,\n      recommendations: d.recommendations,\n      affected_tasks: d.affected_tasks,\n      affected_members: d.affected_members,\n      ai_raw_response: aiRawResponse,\n      metadata: {\n        source: 'n8n_flow7',\n        parse_success: data.parse_success,\n        analyzed_at: new Date().toISOString()\n      }\n    }\n  };\n});\n\nreturn items;"
+      },
+      "id": "5aa22fad-61ca-4b56-a6b8-0e13b08309f6",
+      "name": "Code - Split Diagnostics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2208,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "id": "switch-critical",
+                    "leftValue": "={{ $json.severity }}",
+                    "rightValue": "CRITICAL",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": "CRITICAL"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "id": "switch-high",
+                    "leftValue": "={{ $json.severity }}",
+                    "rightValue": "HIGH",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": "HIGH"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "id": "switch-medium",
+                    "leftValue": "={{ $json.severity }}",
+                    "rightValue": "MEDIUM",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": "MEDIUM"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e8577388-37cb-4938-98d8-0ac1892db2e8",
+      "name": "Switch - Severity Router",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2448,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:3000/api/diagnostics",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json, { metadata: Object.assign({}, $json.metadata, { severity_route: 'CRITICAL', urgent: true }) })) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "860692bb-8592-4e86-ad8b-53039e754b0e",
+      "name": "HTTP - Save Critical Diagnostic",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2720,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:3000/api/diagnostics",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json, { metadata: Object.assign({}, $json.metadata, { severity_route: 'HIGH' }) })) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "607bba84-34b2-4dd5-9734-91e8a62f69cd",
+      "name": "HTTP - Save High Diagnostic",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2720,
+        160
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:3000/api/diagnostics",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json, { metadata: Object.assign({}, $json.metadata, { severity_route: 'MEDIUM' }) })) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "159ae892-adca-48d7-a041-28d27649e5ed",
+      "name": "HTTP - Save Medium Diagnostic",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2720,
+        320
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:3000/api/diagnostics",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json, { metadata: Object.assign({}, $json.metadata, { severity_route: 'LOW' }) })) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "c13e50f7-5950-4762-a3b1-8539bba680d9",
+      "name": "HTTP - Save Low Diagnostic",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2720,
+        480
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "d565b72f-d731-405c-a4dd-c4bc4e77e7af",
+      "name": "Merge - All Saved Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.1,
+      "position": [
+        3008,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== NODE 18: Tổng hợp kết quả cuối cùng =====\nconst savedResults = $input.all();\nconst analysisData = $('Code - Analyze Bottlenecks').first().json;\nconst parseData = $('Code - Parse AI Response').first().json;\n\nconst successCount = savedResults.filter(r => r.json.id || r.json.severity).length;\nconst errorCount = savedResults.filter(r => r.json.error).length;\n\n// Đếm theo severity\nconst severityCounts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };\nsavedResults.forEach(r => {\n  const sev = r.json.severity;\n  if (sev && severityCounts.hasOwnProperty(sev)) {\n    severityCounts[sev]++;\n  }\n});\n\nreturn [{\n  json: {\n    success: true,\n    flow: 'flow7-ai-bottleneck-diagnostic',\n    summary: {\n      total_issues_detected: analysisData.total_issues,\n      diagnostics_created: successCount,\n      save_errors: errorCount,\n      ai_parse_success: parseData.parse_success,\n      severity_breakdown: severityCounts,\n      data_summary: analysisData.raw_summary\n    },\n    diagnostics: savedResults.map(r => r.json),\n    processed_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "a4fa256c-c5c2-4ab8-b4ef-d9d2c3bfa92c",
+      "name": "Code - Build Final Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3248,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== No Issues Detected =====\nreturn [{\n  json: {\n    success: true,\n    flow: 'flow7-ai-bottleneck-diagnostic',\n    message: 'Không phát hiện bottleneck mới. Tất cả đang hoạt động bình thường!',\n    total_issues: 0,\n    scanned_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "5166ffe3-16d7-41f3-ad2c-b55984e2dfb1",
+      "name": "Code - No Issues Found",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== No Data Available =====\nreturn [{\n  json: {\n    success: true,\n    flow: 'flow7-ai-bottleneck-diagnostic',\n    message: 'Không có dữ liệu task nào để phân tích. Database có thể trống.',\n    total_tasks: 0,\n    scanned_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "b3ecccec-a39f-4605-98c8-e4dc2df82676",
+      "name": "Code - No Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        752,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AI Response Invalid - Log Error =====\nreturn [{\n  json: {\n    success: false,\n    flow: 'flow7-ai-bottleneck-diagnostic',\n    message: 'AI không trả về kết quả hợp lệ nhưng đã sử dụng fallback logic.',\n    scanned_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "ab50c4cf-d2f0-4637-9b7a-07c478ddfaad",
+      "name": "Code - No Valid AI Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2208,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== Global Error Handler =====\nconst errorData = $input.first().json;\n\nconst errorMessage = errorData.execution?.error?.message || \n                     errorData.error?.message || \n                     'Unknown error in Flow 7';\nconst errorNode = errorData.execution?.lastNodeExecuted || 'unknown';\n\nconsole.error(`[Flow 7 Error] Node: ${errorNode}, Error: ${errorMessage}`);\n\nreturn [{\n  json: {\n    success: false,\n    flow: 'flow7-ai-bottleneck-diagnostic',\n    error: {\n      message: errorMessage,\n      node: errorNode,\n      timestamp: new Date().toISOString()\n    }\n  }\n}];"
+      },
+      "id": "f4029b7d-bd71-4e1d-bc6c-2e96193d3d5f",
+      "name": "Code - Handle Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        800
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule - Every 4 Hours": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Collect All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Collect All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Collect All Data": {
+      "main": [
+        [
+          {
+            "node": "IF - Has Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - Handle Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Has Data": {
+      "main": [
+        [
+          {
+            "node": "Code - Analyze Bottlenecks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - No Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Analyze Bottlenecks": {
+      "main": [
+        [
+          {
+            "node": "IF - Has Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Has Issues": {
+      "main": [
+        [
+          {
+            "node": "Code - Build AI Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - No Issues Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build AI Prompt": {
+      "main": [
+        [
+          {
+            "node": "HTTP - AI Analysis (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Parse AI Response": {
+      "main": [
+        [
+          {
+            "node": "IF - Has Valid Diagnostics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Has Valid Diagnostics": {
+      "main": [
+        [
+          {
+            "node": "Code - Split Diagnostics",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - No Valid AI Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Split Diagnostics": {
+      "main": [
+        [
+          {
+            "node": "Switch - Severity Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch - Severity Router": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Save Critical Diagnostic",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP - Save High Diagnostic",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP - Save Medium Diagnostic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Save Critical Diagnostic": {
+      "main": [
+        [
+          {
+            "node": "Merge - All Saved Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - Handle Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Save High Diagnostic": {
+      "main": [
+        [
+          {
+            "node": "Merge - All Saved Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - Handle Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Save Medium Diagnostic": {
+      "main": [
+        [
+          {
+            "node": "Merge - All Saved Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - Handle Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Save Low Diagnostic": {
+      "main": [
+        [
+          {
+            "node": "Merge - All Saved Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - Handle Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge - All Saved Results": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Final Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - AI Analysis (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Code - Parse AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Auto Diagnostic": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Collect All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "versionId": "2"
+}

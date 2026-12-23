@@ -1,0 +1,943 @@
+{
+  "name": "luong_9_Risk_Scoring",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Triggers & Xác thực Webhook\n- Cron 08:00 hằng ngày (`Asia/Ho_Chi_Minh`)\n- Webhook `POST /webhook/forecast-risk`\n- Kiểm tra header `X-N8N-Secret` (trả `401` nếu sai)",
+        "height": 480,
+        "width": 780,
+        "color": 4
+      },
+      "id": "4e81e809-a863-5f42-b653-5fabac975f3e",
+      "name": "Sticky - 1. Triggers & Auth",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Thu thập dữ liệu & Dự báo Velocity\n- Đọc `projects`/`tasks`, `task_logs` (14 ngày), `members`/`project_members`\n- Tính velocity, `forecast_due_at`, `risk_score`, `risk_level`\n- Cập nhật hàng loạt vào `tasks` (parameterized)",
+        "height": 420,
+        "width": 1120,
+        "color": 5
+      },
+      "id": "8403a3e9-a8a4-5f22-a4f4-37e8d2ce6039",
+      "name": "Sticky - 2. Data & Forecasting",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        780,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Phân tích AI Gemini & Lưu Report\n- Validate JSON đầu ra Gemini + Rule-based Fallback\n- `INSERT INTO reports` (điền đủ `ai_summary`, `summary`, `forecast_summary`, `metrics`)\n- Ghi `activity_history`",
+        "height": 420,
+        "width": 1120,
+        "color": 6
+      },
+      "id": "b877a6b4-f8d1-512c-82a9-e2a8bbdf3f83",
+      "name": "Sticky - 3. AI & Persistence",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1940,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Chống trùng 24h & Gửi cảnh báo Email\n- Chỉ gửi khi `HIGH` / `CRITICAL`\n- Kiểm tra cooldown 24h trên `email_notifications`\n- Gửi qua `POST /api/mail/send` & ghi log `SENT`/`FAILED`/`SKIPPED`",
+        "height": 520,
+        "width": 1440,
+        "color": 3
+      },
+      "id": "eece331a-a0cb-510d-a622-d25cbe21d8a0",
+      "name": "Sticky - 4. Dedup & Email Alert",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3100,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5. Phản hồi Webhook\n- Hội tụ mọi nhánh về JSON chuẩn (`Respond - 200 JSON`)",
+        "height": 420,
+        "width": 540,
+        "color": 7
+      },
+      "id": "e64943f9-171d-578a-b024-bd73017d6c60",
+      "name": "Sticky - 5. Response",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4580,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "18dfce7c-39c7-5d89-a8cb-39df027de0f9",
+      "name": "Schedule - Daily 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "forecast-risk",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "5a27d79d-048f-5ba0-9789-84043a12c6aa",
+      "name": "Webhook - Forecast Risk",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        180
+      ],
+      "webhookId": "forecast-risk"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    flow_name: 'flow9_risk_scoring',\n    trigger_source: 'schedule',\n    is_webhook: false,\n    authorized: true,\n    auth_error: null,\n    project_id: null,\n    force: false,\n    started_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "0f5f3125-5df5-5ce6-aac1-15f0976d8a1a",
+      "name": "Code - Init Schedule Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Xác thực header X-N8N-Secret (không phân biệt hoa/thường tên header)\nconst req = $input.first().json || {};\nconst headers = req.headers || {};\nconst body = req.body && typeof req.body === 'object' ? req.body : req;\n\nlet provided = '';\nfor (const [k, v] of Object.entries(headers)) {\n  if (String(k).toLowerCase() === 'x-n8n-secret') {\n    provided = Array.isArray(v) ? String(v[0] || '') : String(v || '');\n    break;\n  }\n}\n\nconst expected = String($env.N8N_WEBHOOK_SECRET || '');\nconst authorized = expected.length > 0 && provided.trim() === expected.trim();\n\nreturn [{\n  json: {\n    flow_name: 'flow9_risk_scoring',\n    trigger_source: 'webhook',\n    is_webhook: true,\n    authorized,\n    auth_error: authorized ? null : (expected.length === 0 ? 'N8N_WEBHOOK_SECRET is not configured on n8n server' : 'Invalid or missing X-N8N-Secret header'),\n    project_id: body.project_id || null,\n    force: body.force === true,\n    started_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "35092f41-8032-5f03-90d2-87ecb6ec170b",
+      "name": "Code - Verify Webhook Secret",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f9-cond-auth",
+              "leftValue": "={{ $json.authorized }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b6782af9-fe72-5382-94c5-dd4104f1138c",
+      "name": "IF - Webhook Authorized",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, flow: 'flow9_risk_scoring', error: $json.auth_error || 'Unauthorized' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "40f65a96-0cad-5d74-8a73-b73bea39793b",
+      "name": "Respond - 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        620,
+        290
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  p.id AS project_id,\n  p.name AS project_name,\n  p.start_date,\n  p.deadline AS project_deadline,\n  p.status AS project_status,\n  t.id AS task_id,\n  t.title AS task_title,\n  t.status AS task_status,\n  t.priority,\n  COALESCE(t.story_points, 1) AS story_points,\n  t.due_date,\n  COALESCE(t.estimated_hours, 0)::float AS estimated_hours,\n  COALESCE(t.logged_hours, 0)::float AS logged_hours,\n  COALESCE(t.is_bottleneck, false) AS is_bottleneck,\n  t.assignee_id,\n  m.full_name AS assignee_name,\n  m.email AS assignee_email,\n  t.updated_at\nFROM projects p\nLEFT JOIN tasks t ON t.project_id = p.id\nLEFT JOIN members m ON m.id = t.assignee_id\nWHERE (NULLIF($1::text, '')::uuid IS NOT NULL AND p.id = NULLIF($1::text, '')::uuid)\n   OR (NULLIF($1::text, '')::uuid IS NULL AND p.status = 'ACTIVE')\nORDER BY p.created_at ASC, t.due_date ASC NULLS LAST;",
+        "options": {
+          "queryReplacement": "={{ [ $json.project_id || '' ] }}"
+        }
+      },
+      "id": "5f5e6a3e-c891-574d-9038-0e55b774faa2",
+      "name": "Postgres - Fetch Projects & Tasks",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        820,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  tl.id,\n  tl.task_id,\n  t.project_id,\n  tl.old_status,\n  tl.new_status,\n  COALESCE(t.story_points, 1) AS story_points,\n  tl.logged_at\nFROM task_logs tl\nJOIN tasks t ON t.id = tl.task_id\nWHERE tl.logged_at >= NOW() - INTERVAL '14 days'\nORDER BY tl.logged_at DESC;",
+        "options": {}
+      },
+      "id": "bce53c41-39dd-565c-a6b9-12fcbe9ab749",
+      "name": "Postgres - Fetch Task Logs (14d)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1040,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  m.id,\n  m.full_name,\n  m.email,\n  m.max_workload,\n  COALESCE(m.productivity_score, 100)::float AS productivity_score,\n  COALESCE(m.email_notifications, true) AS email_notifications,\n  pm.project_id,\n  pm.role\nFROM members m\nLEFT JOIN project_members pm ON pm.member_id = m.id\nORDER BY m.full_name ASC;",
+        "options": {}
+      },
+      "id": "d937ef70-5300-5348-96aa-08877d3711de",
+      "name": "Postgres - Fetch Leaders & Members",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1260,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lấy context từ trigger đã chạy\nconst ctx = $('Code - Verify Webhook Secret').isExecuted\n  ? $('Code - Verify Webhook Secret').first().json\n  : $('Code - Init Schedule Context').first().json;\n\nconst projRows = $('Postgres - Fetch Projects & Tasks').all().map(i => i.json).filter(r => r && r.project_id);\nconst logRows = $('Postgres - Fetch Task Logs (14d)').all().map(i => i.json).filter(r => r && r.id);\nconst memberRows = $('Postgres - Fetch Leaders & Members').all().map(i => i.json).filter(r => r && r.id);\n\nif (projRows.length === 0) {\n  return [{\n    json: {\n      has_project: false,\n      trigger_source: ctx.trigger_source,\n      is_webhook: ctx.is_webhook,\n      force: ctx.force,\n      project_id: null,\n      project_name: 'N/A',\n      risk_score: 0,\n      risk_level: 'LOW',\n      should_alert: false,\n      task_updates: [],\n      top_risk_tasks: [],\n      recipient_emails: [],\n      metrics: { total_tasks: 0 },\n      forecast_summary: {},\n      dedup_key: 'forecast-risk:none'\n    }\n  }];\n}\n\n// Chọn 1 dự án trọng tâm (ưu tiên project_id từ webhook, else dự án ACTIVE đầu tiên)\nconst targetPid = ctx.project_id || projRows[0].project_id;\nconst rows = projRows.filter(r => r.project_id === targetPid);\nconst p = rows[0];\nconst now = new Date();\nconst deadline = p.project_deadline ? new Date(p.project_deadline) : new Date(now.getTime() + 14 * 86400000);\nconst daysToDeadline = (deadline.getTime() - now.getTime()) / 86400000;\n\nconst tasks = rows.filter(r => r.task_id);\nconst projectLogs = logRows.filter(l => l.project_id === targetPid);\nconst doneLogs14d = projectLogs.filter(l => l.new_status === 'DONE');\n\n// Tính velocity 14 ngày gần nhất\nconst completedPoints14d = doneLogs14d.reduce((acc, l) => acc + Math.max(1, Number(l.story_points || 1)), 0);\nconst completedTasks14d = doneLogs14d.length;\nconst tasksDoneTotal = tasks.filter(t => t.task_status === 'DONE').length;\nconst openTasks = tasks.filter(t => t.task_status !== 'DONE');\n\nconst rawPointsPerDay = completedPoints14d > 0 ? completedPoints14d / 14 : Math.max(0.5, tasksDoneTotal > 0 ? tasksDoneTotal / 14 : 0.75);\nconst velocityPointsPerDay = Math.round(rawPointsPerDay * 100) / 100;\nconst velocityTasksPerDay = Math.round((completedTasks14d > 0 ? completedTasks14d / 14 : Math.max(0.25, tasksDoneTotal / 14)) * 100) / 100;\n\n// Sắp xếp task mở theo hạn và ưu tiên để ước tính ngày hoàn thành dự báo (forecast_due_at)\nconst priorityWeight = { URGENT: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };\nconst sortedOpen = [...openTasks].sort((a, b) => {\n  const da = a.due_date ? new Date(a.due_date).getTime() : deadline.getTime();\n  const db = b.due_date ? new Date(b.due_date).getTime() : deadline.getTime();\n  if (da !== db) return da - db;\n  return (priorityWeight[b.priority] || 1) - (priorityWeight[a.priority] || 1);\n});\n\nconst toLevel = (score) => {\n  if (score >= 80) return 'CRITICAL';\n  if (score >= 60) return 'HIGH';\n  if (score >= 35) return 'MEDIUM';\n  return 'LOW';\n};\n\nlet cumPoints = 0;\nconst taskUpdates = [];\nlet overdueCount = 0;\nlet bottleneckCount = 0;\nlet urgentOpenCount = 0;\n\nfor (const t of tasks) {\n  if (t.task_status === 'DONE') {\n    taskUpdates.push({\n      id: t.task_id,\n      forecast_due_at: t.due_date || now.toISOString(),\n      risk_score: 0,\n      risk_level: 'LOW'\n    });\n    continue;\n  }\n\n  if (t.is_bottleneck) bottleneckCount++;\n  if (t.priority === 'URGENT' || t.priority === 'HIGH') urgentOpenCount++;\n\n  const idx = sortedOpen.findIndex(x => x.task_id === t.task_id);\n  const pts = Math.max(1, Number(t.story_points || 1));\n  if (idx >= 0) {\n    cumPoints += pts;\n  }\n  const estDaysNeeded = Math.max(0.5, cumPoints / Math.max(0.25, velocityPointsPerDay));\n  const forecastDate = new Date(now.getTime() + estDaysNeeded * 86400000);\n  const taskDue = t.due_date ? new Date(t.due_date) : deadline;\n\n  let score = 15;\n  const isOverdue = taskDue.getTime() < now.getTime();\n  if (isOverdue) {\n    overdueCount++;\n    const lateDays = (now.getTime() - taskDue.getTime()) / 86400000;\n    score += Math.min(45, 25 + lateDays * 3);\n  } else {\n    const forecastSlipDays = (forecastDate.getTime() - taskDue.getTime()) / 86400000;\n    if (forecastSlipDays > 0) score += Math.min(40, 12 + forecastSlipDays * 4);\n  }\n\n  if (t.is_bottleneck) score += 20;\n  if (t.priority === 'URGENT') score += 15;\n  else if (t.priority === 'HIGH') score += 8;\n\n  const estH = Number(t.estimated_hours || 0);\n  const logH = Number(t.logged_hours || 0);\n  if (estH > 0 && logH > estH) {\n    score += Math.min(15, ((logH - estH) / estH) * 20);\n  }\n\n  const hoursIdle = t.updated_at ? (now.getTime() - new Date(t.updated_at).getTime()) / 3600000 : 0;\n  if (t.task_status === 'IN_PROGRESS' && hoursIdle > 48) score += 12;\n\n  score = Math.round(Math.min(100, Math.max(0, score)) * 100) / 100;\n  taskUpdates.push({\n    id: t.task_id,\n    title: t.task_title,\n    status: t.task_status,\n    priority: t.priority,\n    assignee_name: t.assignee_name || 'Chưa phân công',\n    due_date: t.due_date,\n    forecast_due_at: forecastDate.toISOString(),\n    risk_score: score,\n    risk_level: toLevel(score),\n    is_bottleneck: Boolean(t.is_bottleneck),\n    story_points: pts\n  });\n}\n\n// Tính điểm rủi ro tổng thể dự án\nconst openUpdates = taskUpdates.filter(t => t.title);\nconst avgTaskRisk = openUpdates.length > 0 ? openUpdates.reduce((a, b) => a + b.risk_score, 0) / openUpdates.length : 0;\nconst maxTaskRisk = openUpdates.length > 0 ? Math.max(...openUpdates.map(b => b.risk_score)) : 0;\nconst remainingPoints = openTasks.reduce((a, b) => a + Math.max(1, Number(b.story_points || 1)), 0);\nconst forecastDaysRemaining = Math.round((remainingPoints / Math.max(0.25, velocityPointsPerDay)) * 10) / 10;\nconst projectForecastDate = new Date(now.getTime() + forecastDaysRemaining * 86400000);\nconst slipDays = Math.round(((projectForecastDate.getTime() - deadline.getTime()) / 86400000) * 10) / 10;\n\nlet projectRisk = avgTaskRisk * 0.5 + maxTaskRisk * 0.3;\nif (slipDays > 0) projectRisk += Math.min(25, slipDays * 2.5);\nif (daysToDeadline < 0 && openTasks.length > 0) projectRisk += 20;\nprojectRisk = Math.round(Math.min(100, Math.max(0, projectRisk)) * 100) / 100;\nconst projectRiskLevel = toLevel(projectRisk);\n\nconst topRiskTasks = [...openUpdates].sort((a, b) => b.risk_score - a.risk_score).slice(0, 6);\n\n// Người nhận cảnh báo: Leader/PM của dự án có bật email_notifications, fallback member đầu tiên\nconst leaderEmails = [...new Set(\n  memberRows\n    .filter(m => m.project_id === targetPid && m.email_notifications !== false && m.email &&\n      ['leader', 'team leader', 'pm', 'manager', 'product owner'].includes(String(m.role || '').toLowerCase()))\n    .map(m => m.email.trim())\n)];\nconst fallbackEmails = [...new Set(\n  memberRows.filter(m => m.email_notifications !== false && m.email).map(m => m.email.trim())\n)].slice(0, 1);\nconst recipientEmails = leaderEmails.length > 0 ? leaderEmails : (fallbackEmails.length > 0 ? fallbackEmails : ['pm@productivity.local']);\n\nconst dateKey = now.toISOString().slice(0, 10);\nconst dedupKey = `forecast-risk:${targetPid}:${dateKey}:${projectRiskLevel}`;\n\nreturn [{\n  json: {\n    has_project: true,\n    trigger_source: ctx.trigger_source,\n    is_webhook: ctx.is_webhook,\n    force: ctx.force,\n    project_id: targetPid,\n    project_name: p.project_name,\n    project_deadline: p.project_deadline,\n    risk_score: projectRisk,\n    risk_level: projectRiskLevel,\n    should_alert: projectRiskLevel === 'HIGH' || projectRiskLevel === 'CRITICAL',\n    task_updates: taskUpdates,\n    top_risk_tasks: topRiskTasks,\n    top_task_id: topRiskTasks[0]?.id || tasks[0]?.task_id || null,\n    recipient_emails: recipientEmails,\n    dedup_key: dedupKey,\n    metrics: {\n      total_tasks: tasks.length,\n      open_tasks: openTasks.length,\n      completed_tasks_14d: completedTasks14d,\n      completed_points_14d: completedPoints14d,\n      remaining_story_points: remainingPoints,\n      velocity_points_per_day: velocityPointsPerDay,\n      velocity_tasks_per_day: velocityTasksPerDay,\n      overdue_tasks: overdueCount,\n      bottleneck_tasks: bottleneckCount,\n      urgent_open_tasks: urgentOpenCount,\n      risk_level: projectRiskLevel\n    },\n    forecast_summary: {\n      days_to_deadline: Math.round(daysToDeadline * 10) / 10,\n      forecast_days_remaining: forecastDaysRemaining,\n      forecast_completion_date: projectForecastDate.toISOString(),\n      estimated_slip_days: slipDays,\n      velocity_points_per_day: velocityPointsPerDay,\n      top_risk_task_ids: topRiskTasks.map(t => t.id)\n    }\n  }\n}];"
+      },
+      "id": "fce69e1f-1b4c-5cfa-8538-1efe05ec0b4a",
+      "name": "Code - Forecast Velocity & Risk Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE tasks AS t\nSET\n  forecast_due_at = NULLIF(u.forecast_due_at, '')::timestamptz,\n  risk_score = u.risk_score::numeric(5,2),\n  risk_level = u.risk_level::varchar(16)\nFROM jsonb_to_recordset(COALESCE($1::jsonb, '[]'::jsonb)) AS u(\n  id uuid,\n  forecast_due_at text,\n  risk_score numeric,\n  risk_level text\n)\nWHERE t.id = u.id;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify(($json.task_updates || []).map(t => ({ id: t.id, forecast_due_at: t.forecast_due_at, risk_score: t.risk_score, risk_level: t.risk_level }))) ] }}"
+        }
+      },
+      "id": "386358cd-5cb1-53cf-8a4b-047cb8ca4cd9",
+      "name": "Postgres - Update Tasks Risk & Forecast",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1700,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $('Code - Forecast Velocity & Risk Score').first().json;\nif (!data.has_project) {\n  return [{ json: { ...data, ai_prompt: '', skip_ai: true } }];\n}\n\nconst prompt = `Bạn là Chuyên gia Quản trị Rủi ro Dự án (Deadline Forecasting & Risk Scoring Agent).\nHãy phân tích dữ liệu dự báo tiến độ sau bằng tiếng Việt ngắn gọn, súc tích:\n\n- Dự án: ${data.project_name}\n- Deadline: ${data.project_deadline}\n- Điểm rủi ro tính toán: ${data.risk_score}/100 (${data.risk_level})\n- Velocity 14 ngày: ${data.metrics.velocity_points_per_day} story points/ngày (${data.metrics.completed_tasks_14d} task hoàn thành)\n- Khối lượng còn lại: ${data.metrics.remaining_story_points} SP (${data.metrics.open_tasks} task)\n- Dự báo hoàn thành: ${data.forecast_summary.forecast_completion_date} (lệch ${data.forecast_summary.estimated_slip_days} ngày so với deadline)\n- Task quá hạn: ${data.metrics.overdue_tasks} | Bottleneck: ${data.metrics.bottleneck_tasks}\n\nTOP TASK RỦI RO CAO:\n${JSON.stringify(data.top_risk_tasks, null, 2)}\n\nBẮT BUỘC trả về JSON THUẦN (không markdown code fence):\n{\n  \"ai_summary\": \"Tóm tắt điều hành 2-3 câu về nguy cơ trễ hạn và lý do chính\",\n  \"root_causes\": [\"nguyên nhân 1\", \"nguyên nhân 2\"],\n  \"priority_actions\": [\"hành động ưu tiên 1\", \"hành động ưu tiên 2\", \"hành động ưu tiên 3\"]\n}`;\n\nreturn [{ json: { ...data, ai_prompt: prompt, skip_ai: false } }];"
+      },
+      "id": "3b3730ba-a341-5b2e-b778-a76c8abd0201",
+      "name": "Code - Build Gemini Risk Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3-flash-preview"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.ai_prompt }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "id": "b0de3ff1-9079-59f6-8bd1-d6a2b73a810c",
+      "name": "Gemini - Analyze Deadline Risk",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        60
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "FM0Q328pa4LU4fDH",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Code - Build Gemini Risk Prompt').first().json;\nconst aiOut = $input.first()?.json || {};\n\n// Trích xuất chuỗi text từ nhiều dạng phản hồi Gemini / HTTP\nlet rawText = '';\nif (typeof aiOut.content?.parts?.[0]?.text === 'string') {\n  rawText = aiOut.content.parts[0].text;\n} else if (typeof aiOut.response === 'string') {\n  rawText = aiOut.response;\n} else if (typeof aiOut.text === 'string') {\n  rawText = aiOut.text;\n} else if (typeof aiOut.output === 'string') {\n  rawText = aiOut.output;\n}\n\nconst buildFallback = (reason) => {\n  const topNames = (ctx.top_risk_tasks || []).slice(0, 3).map(t => `${t.title} (${t.risk_score}%)`).join(', ') || 'không có';\n  const summaryText = `Dự án \"${ctx.project_name}\" đạt mức rủi ro ${ctx.risk_level} (${ctx.risk_score}/100). `\n    + `Velocity 14 ngày là ${ctx.metrics.velocity_points_per_day} SP/ngày, dự kiến lệch ${ctx.forecast_summary.estimated_slip_days} ngày so với deadline. `\n    + `Task cần ưu tiên: ${topNames}.`;\n  return {\n    ai_source: 'RULE_BASED_FALLBACK',\n    fallback_reason: reason,\n    ai_summary: summaryText,\n    summary: summaryText,\n    root_causes: [\n      ctx.metrics.overdue_tasks > 0 ? `Có ${ctx.metrics.overdue_tasks} task đã quá hạn.` : 'Áp lực khối lượng công việc so với velocity 14 ngày.',\n      ctx.metrics.bottleneck_tasks > 0 ? `Có ${ctx.metrics.bottleneck_tasks} task đang gắn cờ tắc nghẽn (bottleneck).` : 'Cần theo dõi sát các task ưu tiên cao/khẩn cấp.'\n    ],\n    priority_actions: [\n      'Tập trung giải quyết các task rủi ro cao/quá hạn trước tiên.',\n      'Rà soát phân bổ nhân sự để gỡ bỏ task bị bottleneck.',\n      'Cập nhật lại tiến độ và phạm vi nếu dự báo lệch deadline > 3 ngày.'\n    ]\n  };\n};\n\nlet result;\nif (!ctx.has_project || aiOut.error || !rawText.trim()) {\n  result = buildFallback(aiOut.error ? String(aiOut.error.message || aiOut.error) : 'Empty AI response');\n} else {\n  try {\n    const cleaned = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();\n    const jsonMatch = cleaned.match(/\\{[\\s\\S]*\\}/);\n    const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);\n    const aiSummary = String(parsed.ai_summary || '').trim();\n    if (!aiSummary) throw new Error('Missing ai_summary');\n    result = {\n      ai_source: 'GEMINI',\n      fallback_reason: null,\n      ai_summary: aiSummary,\n      summary: aiSummary,\n      root_causes: Array.isArray(parsed.root_causes) ? parsed.root_causes.map(String).slice(0, 5) : [],\n      priority_actions: Array.isArray(parsed.priority_actions) ? parsed.priority_actions.map(String).slice(0, 5) : []\n    };\n  } catch (err) {\n    result = buildFallback(`Invalid AI JSON: ${err.message}`);\n  }\n}\n\nconst clampedRisk = Math.min(100, Math.max(0, Number(ctx.risk_score || 0)));\nconst forecastSummary = {\n  ...ctx.forecast_summary,\n  risk_level: ctx.risk_level,\n  ai_source: result.ai_source,\n  root_causes: result.root_causes,\n  priority_actions: result.priority_actions\n};\n\nreturn [{\n  json: {\n    ...ctx,\n    risk_score: clampedRisk,\n    ai_source: result.ai_source,\n    fallback_reason: result.fallback_reason,\n    ai_summary: result.ai_summary,\n    summary: result.summary,\n    root_causes: result.root_causes,\n    priority_actions: result.priority_actions,\n    forecast_summary: forecastSummary\n  }\n}];"
+      },
+      "id": "43dfaa8e-8dfa-50f8-be1e-50c26b40e603",
+      "name": "Code - Validate AI & Fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO reports (\n  project_id,\n  report_type,\n  risk_score,\n  ai_summary,\n  summary,\n  metrics,\n  forecast_summary\n)\nVALUES (\n  $1::uuid,\n  'DEADLINE_RISK',\n  $2::numeric(5,2),\n  $3::text,\n  $4::text,\n  $5::jsonb,\n  $6::jsonb\n)\nRETURNING id, project_id, report_type, risk_score, created_at;",
+        "options": {
+          "queryReplacement": "={{ [ $json.project_id, $json.risk_score, $json.ai_summary, $json.summary, JSON.stringify($json.metrics || {}), JSON.stringify($json.forecast_summary || {}) ] }}"
+        }
+      },
+      "id": "f5c9b38f-1411-5bf3-968b-37d067a58b3a",
+      "name": "Postgres - Save Risk Report",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2640,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO activity_history (\n  task_id,\n  action_type,\n  old_value,\n  new_value,\n  metadata\n)\nSELECT\n  t.id,\n  'RISK_ASSESSED',\n  NULL,\n  $2::varchar(100),\n  $3::jsonb\nFROM tasks t\nWHERE t.id = NULLIF($1, '')::uuid;",
+        "options": {
+          "queryReplacement": "={{ [ $('Code - Validate AI & Fallback').first().json.top_task_id || '', $('Code - Validate AI & Fallback').first().json.risk_level + ' (' + $('Code - Validate AI & Fallback').first().json.risk_score + '%)', JSON.stringify({ report_id: $('Postgres - Save Risk Report').first().json.id, flow: 'flow9_risk_scoring', ai_source: $('Code - Validate AI & Fallback').first().json.ai_source }) ] }}"
+        }
+      },
+      "id": "5447aca8-b125-5ff7-a882-033899057d94",
+      "name": "Postgres - Log Risk Activity",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2860,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f9-cond-alert",
+              "leftValue": "={{ $('Code - Validate AI & Fallback').first().json.should_alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "64604bb0-c7b9-558c-892c-0f2c5f39ddab",
+      "name": "IF - Risk High or Critical",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3140,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COUNT(*)::int AS sent_count\nFROM email_notifications\nWHERE flow_name = 'flow9_risk_scoring'\n  AND dedup_key = $1::varchar(255)\n  AND status = 'SENT'\n  AND sent_at >= NOW() - INTERVAL '24 hours';",
+        "options": {
+          "queryReplacement": "={{ [ $('Code - Validate AI & Fallback').first().json.dedup_key ] }}"
+        }
+      },
+      "id": "c469f88a-ac68-5690-9a9a-7219150e8da9",
+      "name": "Postgres - Check Email Cooldown (24h)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3360,
+        -20
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f9-cond-send",
+              "leftValue": "={{ Number($json.sent_count || 0) === 0 || $('Code - Validate AI & Fallback').first().json.force === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "85069a0d-c028-5821-ab77-c3e6c9017941",
+      "name": "IF - Can Send Alert Email",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3580,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Code - Validate AI & Fallback').first().json;\nconst badgeColor = d.risk_level === 'CRITICAL' ? '#dc2626' : '#ea580c';\n\nconst rowsHtml = (d.top_risk_tasks || []).map(t => `\n  <tr>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;\"><strong>${t.title}</strong></td>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;\">${t.assignee_name}</td>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;\">${t.status}</td>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;color:${t.risk_score >= 80 ? '#dc2626' : '#ea580c'};font-weight:bold;\">${t.risk_score}% (${t.risk_level})</td>\n  </tr>`).join('');\n\nconst causesHtml = (d.root_causes || []).map(c => `<li>${c}</li>`).join('');\nconst actionsHtml = (d.priority_actions || []).map(a => `<li>${a}</li>`).join('');\nconst to = (d.recipient_emails || []).join(', ');\nconst subject = `[${d.risk_level}] Cảnh báo rủi ro tiến độ: ${d.project_name} (${d.risk_score}%)`;\n\nconst html = `\n<div style=\"font-family:Arial,sans-serif;max-width:680px;margin:auto;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;\">\n  <div style=\"background:${badgeColor};color:#fff;padding:16px 20px;\">\n    <h2 style=\"margin:0;font-size:18px;\">Cảnh báo rủi ro tiến độ dự án (Luồng 9)</h2>\n    <p style=\"margin:6px 0 0;font-size:13px;\">Dự án: <strong>${d.project_name}</strong> | Mức độ: <strong>${d.risk_level} (${d.risk_score}/100)</strong></p>\n  </div>\n  <div style=\"padding:20px;color:#1f2937;\">\n    <p style=\"margin-top:0;\">${d.ai_summary}</p>\n    <p style=\"font-size:13px;color:#4b5563;\">\n      Velocity 14 ngày: <strong>${d.metrics.velocity_points_per_day} SP/ngày</strong> |\n      Task mở: <strong>${d.metrics.open_tasks}</strong> |\n      Quá hạn: <strong>${d.metrics.overdue_tasks}</strong> |\n      Dự kiến lệch deadline: <strong>${d.forecast_summary.estimated_slip_days} ngày</strong>\n    </p>\n    <h3 style=\"font-size:14px;margin-bottom:6px;\">Top task rủi ro cao</h3>\n    <table style=\"width:100%;border-collapse:collapse;font-size:13px;\">\n      <thead><tr style=\"background:#f9fafb;\"><th style=\"padding:8px;border:1px solid #e5e7eb;text-align:left;\">Task</th><th style=\"padding:8px;border:1px solid #e5e7eb;text-align:left;\">Phụ trách</th><th style=\"padding:8px;border:1px solid #e5e7eb;text-align:left;\">Trạng thái</th><th style=\"padding:8px;border:1px solid #e5e7eb;text-align:left;\">Risk</th></tr></thead>\n      <tbody>${rowsHtml}</tbody>\n    </table>\n    <h3 style=\"font-size:14px;margin:16px 0 6px;\">Nguyên nhân gốc rễ</h3>\n    <ul style=\"font-size:13px;margin-top:0;\">${causesHtml}</ul>\n    <h3 style=\"font-size:14px;margin:12px 0 6px;\">Hành động ưu tiên</h3>\n    <ul style=\"font-size:13px;margin-top:0;\">${actionsHtml}</ul>\n    <p style=\"font-size:11px;color:#6b7280;margin-top:20px;\">Nguồn phân tích: ${d.ai_source} | Dedup key: ${d.dedup_key}</p>\n  </div>\n</div>`;\n\nreturn [{\n  json: {\n    to,\n    recipient_role: 'PROJECT_LEADER',\n    task_title: `${d.project_name} (${d.risk_level})`,\n    subject,\n    text: d.ai_summary,\n    html,\n    project_id: d.project_id,\n    flow_name: 'flow9_risk_scoring',\n    dedup_key: d.dedup_key,\n    payload_summary: {\n      risk_score: d.risk_score,\n      risk_level: d.risk_level,\n      ai_source: d.ai_source,\n      top_risk_count: (d.top_risk_tasks || []).length\n    }\n  }\n}];"
+      },
+      "id": "cc895748-0ce6-5a28-882d-de5a88d20486",
+      "name": "Code - Render Risk Alert HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3800,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.NEXT_APP_URL || 'http://host.docker.internal:3000').replace(/\\/$/, '') + '/api/mail/send' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-N8N-Secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET || '' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $json.to, subject: $json.subject, text: $json.text, html: $json.html, recipient_role: $json.recipient_role, task_title: $json.task_title }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d449c57e-66e2-5b0f-a7ef-8699655c211b",
+      "name": "HTTP - Send Risk Alert Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4020,
+        -60
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Code - Render Risk Alert HTML').first().json;\nconst res = $input.first()?.json || {};\nconst ok = res.success === true && !res.error;\nreturn [{\n  json: {\n    project_id: req.project_id,\n    flow_name: req.flow_name,\n    recipient_email: req.to,\n    subject: req.subject,\n    dedup_key: req.dedup_key,\n    status: ok ? 'SENT' : 'FAILED',\n    error_message: ok ? null : String(res.error?.message || res.error || 'Email API returned failure'),\n    payload_summary: req.payload_summary\n  }\n}];"
+      },
+      "id": "6d1df014-a0d1-577b-840b-3de9fb5cd110",
+      "name": "Code - Build Email Log Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4220,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO email_notifications (\n  project_id, flow_name, recipient_email, subject, dedup_key, status, error_message, payload_summary\n)\nVALUES (\n  NULLIF($1, '')::uuid, $2::varchar(64), $3::varchar(255), $4::text, $5::varchar(255), $6::varchar(24), $7::text, $8::jsonb\n);",
+        "options": {
+          "queryReplacement": "={{ [ $json.project_id || '', $json.flow_name, $json.recipient_email, $json.subject, $json.dedup_key, $json.status, $json.error_message, JSON.stringify($json.payload_summary || {}) ] }}"
+        }
+      },
+      "id": "b8da05c1-2662-5fa2-8fe0-5757f5ef7714",
+      "name": "Postgres - Log Email Notification",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        4400,
+        -60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO email_notifications (\n  project_id, flow_name, recipient_email, subject, dedup_key, status, error_message, payload_summary\n)\nVALUES (\n  NULLIF($1, '')::uuid, 'flow9_risk_scoring', $2::varchar(255), $3::text, $4::varchar(255), 'SKIPPED', 'Cooldown 24h đang hiệu lực', $5::jsonb\n);",
+        "options": {
+          "queryReplacement": "={{ [ $('Code - Validate AI & Fallback').first().json.project_id || '', ($('Code - Validate AI & Fallback').first().json.recipient_emails || ['pm@productivity.local']).join(', '), '[' + $('Code - Validate AI & Fallback').first().json.risk_level + '] ' + $('Code - Validate AI & Fallback').first().json.project_name, $('Code - Validate AI & Fallback').first().json.dedup_key, JSON.stringify({ risk_score: $('Code - Validate AI & Fallback').first().json.risk_score, risk_level: $('Code - Validate AI & Fallback').first().json.risk_level }) ] }}"
+        }
+      },
+      "id": "31ef1d79-8b29-527a-9e72-1268823dc8ef",
+      "name": "Postgres - Log Email Skipped (24h)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3900,
+        170
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Code - Validate AI & Fallback').first().json;\nconst report = $('Postgres - Save Risk Report').isExecuted ? $('Postgres - Save Risk Report').first().json : null;\nlet emailStatus = 'NOT_REQUIRED';\nif ($('Code - Build Email Log Status').isExecuted) {\n  emailStatus = $('Code - Build Email Log Status').first().json.status;\n} else if ($('Postgres - Log Email Skipped (24h)').isExecuted) {\n  emailStatus = 'SKIPPED_COOLDOWN';\n}\n\nreturn [{\n  json: {\n    ok: true,\n    flow: 'flow9_risk_scoring',\n    trigger_source: d.trigger_source,\n    project_id: d.project_id,\n    project_name: d.project_name,\n    report_id: report?.id || null,\n    risk_score: d.risk_score,\n    risk_level: d.risk_level,\n    ai_source: d.ai_source,\n    email_status: emailStatus,\n    metrics: d.metrics,\n    forecast_summary: d.forecast_summary,\n    summary: d.summary\n  }\n}];"
+      },
+      "id": "09f24a8d-69ed-5204-ab48-48d80dce735a",
+      "name": "Code - Build Response Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4640,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "72d7368f-94db-5f16-ba66-ef9a1a1651ca",
+      "name": "Respond - 200 JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        4860,
+        60
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule - Daily 08:00": {
+      "main": [
+        [
+          {
+            "node": "Code - Init Schedule Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Init Schedule Context": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Fetch Projects & Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Forecast Risk": {
+      "main": [
+        [
+          {
+            "node": "Code - Verify Webhook Secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Verify Webhook Secret": {
+      "main": [
+        [
+          {
+            "node": "IF - Webhook Authorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Webhook Authorized": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Fetch Projects & Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Fetch Projects & Tasks": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Fetch Task Logs (14d)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Fetch Task Logs (14d)": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Fetch Leaders & Members",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Fetch Leaders & Members": {
+      "main": [
+        [
+          {
+            "node": "Code - Forecast Velocity & Risk Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Forecast Velocity & Risk Score": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Update Tasks Risk & Forecast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Update Tasks Risk & Forecast": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Gemini Risk Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Gemini Risk Prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini - Analyze Deadline Risk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini - Analyze Deadline Risk": {
+      "main": [
+        [
+          {
+            "node": "Code - Validate AI & Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Validate AI & Fallback": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Save Risk Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Save Risk Report": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Log Risk Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Risk Activity": {
+      "main": [
+        [
+          {
+            "node": "IF - Risk High or Critical",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Risk High or Critical": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Check Email Cooldown (24h)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - Build Response Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Check Email Cooldown (24h)": {
+      "main": [
+        [
+          {
+            "node": "IF - Can Send Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Can Send Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Code - Render Risk Alert HTML",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres - Log Email Skipped (24h)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Render Risk Alert HTML": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Send Risk Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Send Risk Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Email Log Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Email Log Status": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Log Email Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Email Notification": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Response Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Email Skipped (24h)": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Response Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Response Payload": {
+      "main": [
+        [
+          {
+            "node": "Respond - 200 JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Asia/Ho_Chi_Minh"
+  },
+  "versionId": "e569c2c8-8cdf-530c-9f7e-a8da0f95cefa",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ba2ff6236c53cc3094a25409901a5f23d54d6d0427ae4975062e6154d2291e5f"
+  },
+  "nodeGroups": [],
+  "id": "PHxgtCjOci91Oy6m",
+  "tags": []
+}
