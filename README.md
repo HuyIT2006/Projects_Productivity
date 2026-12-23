@@ -28,8 +28,32 @@ Dự án quản lý dự án và năng suất thông minh với Next.js, Postgre
 7. Luồng 7: AI Bottleneck Diagnostic
 8. Luồng 8: Member Productivity Scoring (Cron)
 
-### Thành viên 3: Forecasting, Reporting & Alerts
+### BaoHuy: Forecasting, Reporting & Alerts
 9.  Luồng 9: Deadline Forecasting & Risk Scoring (Cron)
 10. Luồng 10: AI Weekly Executive Report (Cron)
 11. Luồng 11: Daily Standup Summary (Telegram Bot)
 12. Luồng 12: Burn Rate & Overtime Warning
+
+## 🚀 Hướng dẫn cài đặt & chạy hệ thống
+
+### 1. Khởi chạy hạ tầng (PostgreSQL, n8n, pgAdmin)
+```bash
+docker-compose up -d
+```
+- **n8n:** `http://localhost:5678` (Import các file JSON trong `n8n-workflows/`, cấu hình credential Postgres/Gemini/Gmail và bật **Publish**).
+- **pgAdmin:** `http://localhost:5050` (`admin@admin.com` / `admin`).
+- **PostgreSQL:** `localhost:5432` (database `productivity_db`, tự động khởi tạo từ `database/schema.sql`).
+
+### 2. Chạy ứng dụng Web (Next.js)
+```bash
+cd apps/web
+cp .env.example .env.local   # Windows PowerShell: copy .env.example .env.local
+npm install
+npm run dev
+```
+
+### 3. Các màn hình chính
+- **Bảng Kanban & Giám sát (`http://localhost:3000`):** Quản lý trạng thái task thời gian thực, phát hiện điểm nghẽn và chẩn đoán AI.
+- **Lập kế hoạch & Phân bổ nguồn lực (`http://localhost:3000/planning`):**
+  - Chạy riêng lẻ hoặc liên hoàn 4 tác vụ tự động: Bóc tách yêu cầu (AI) → Khớp kỹ năng → Cân bằng tải → Xếp lịch Sprint.
+  - Theo dõi tải công việc từng thành viên, nhật ký `activity_history`, báo cáo `reports` và quản lý/dọn dẹp danh sách task.
