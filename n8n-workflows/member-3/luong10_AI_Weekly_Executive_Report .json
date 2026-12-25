@@ -3,76 +3,146 @@
   "nodes": [
     {
       "parameters": {
+        "content": "## 1. Triggers & Xác thực Webhook\n- Cron 08:30 Thứ Hai (`Asia/Ho_Chi_Minh`)\n- Webhook `POST /webhook/weekly-report`\n- Xác thực `X-N8N-Secret` (sai trả `401`)",
+        "height": 480,
+        "width": 780,
+        "color": 4
+      },
+      "id": "21491cee-b9f4-5036-b8de-2bc9ca7f7a76",
+      "name": "Sticky - 1. Triggers & Auth",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Thu thập KPI tuần & Hiệu suất\n- Đọc `tasks`, `task_logs` (7d), `is_bottleneck`\n- Đọc hiệu suất `members` & rủi ro gần nhất trong `reports`\n- Kiểm tra IF có dữ liệu trước khi gọi AI",
+        "height": 460,
+        "width": 980,
+        "color": 5
+      },
+      "id": "9d061876-4109-553b-9e99-fa3ae05b93e1",
+      "name": "Sticky - 2. Weekly KPIs & Risk",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        780,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Gemini Executive Report & Lưu DB\n- Validate JSON + Rule-based Fallback\n- Lưu `reports` (`WEEKLY_EXECUTIVE`, đủ `ai_summary` & `metrics` JSONB)\n- Ghi `activity_history`",
+        "height": 420,
+        "width": 1120,
+        "color": 6
+      },
+      "id": "77d15d0f-1a0c-5677-a1b4-5d6571d3c6a8",
+      "name": "Sticky - 3. AI Executive Summary",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1800,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Dedup & Newsletter Email\n- Kiểm tra chống trùng tuần (6 ngày)\n- Render HTML Newsletter (KPI Cards + Bảng hiệu suất)\n- Gửi PM & ghi `email_notifications`",
+        "height": 520,
+        "width": 1440,
+        "color": 3
+      },
+      "id": "911a2eab-27a8-5a81-8dbe-2a5544133177",
+      "name": "Sticky - 4. Newsletter Email & Log",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2960,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5. Phản hồi Webhook\n- Trả JSON chuẩn cho cả nhánh có dữ liệu và không có dữ liệu",
+        "height": 460,
+        "width": 540,
+        "color": 7
+      },
+      "id": "b5668fbf-7d27-5e16-80f0-8b54ad56ec5a",
+      "name": "Sticky - 5. Response",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4440,
+        -140
+      ]
+    },
+    {
+      "parameters": {
         "rule": {
           "interval": [
             {
-              "field": "weeks",
-              "triggerAtDay": [
-                5
-              ],
-              "triggerAtHour": 17
+              "field": "cronExpression",
+              "expression": "30 8 * * 1"
             }
           ]
         }
       },
-      "id": "8578a04d-bfdf-47b0-aa0a-abc41e1f12fa",
-      "name": "1. Schedule Trigger1",
+      "id": "6d920586-abad-5cd0-87bc-56626f170317",
+      "name": "Schedule - Monday 08:30",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
-        -736,
-        784
+        0,
+        0
       ]
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "p_id",
-              "name": "project_id",
-              "value": "a0000001-0000-0000-0000-000000000001",
-              "type": "string"
-            },
-            {
-              "id": "l_days",
-              "name": "lookback_days",
-              "value": 7,
-              "type": "number"
-            }
-          ]
-        },
+        "httpMethod": "POST",
+        "path": "weekly-report",
+        "responseMode": "responseNode",
         "options": {}
       },
-      "id": "a1a3c967-8242-4712-a2a2-32ed1a0a3c04",
-      "name": "2. Set Report Config1",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
+      "id": "b1963a09-e5e3-5901-8101-3a732c627ffe",
+      "name": "Webhook - Weekly Report",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
       "position": [
-        -544,
-        784
-      ]
-    },
-    {
-      "parameters": {
-        "operation": "executeQuery",
-        "query": "SELECT t.title, t.story_points, m.full_name AS assignee\nFROM tasks t\nLEFT JOIN members m ON t.assignee_id = m.id\nWHERE t.status = 'DONE' \nAND t.updated_at >= CURRENT_DATE - INTERVAL '7 days';",
-        "options": {}
-      },
-      "id": "c2516ed3-2ff0-4eea-b4e2-3f9cca0d54b9",
-      "name": "3. Fetch Completed Tasks1",
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.4,
-      "position": [
-        -336,
-        784
+        0,
+        180
       ],
-      "credentials": {
-        "postgres": {
-          "id": "8h92NkUaOJ8thyTF",
-          "name": "Postgres account"
-        }
-      }
+      "webhookId": "weekly-report"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    flow_name: 'flow10_weekly_report',\n    trigger_source: 'schedule',\n    is_webhook: false,\n    authorized: true,\n    auth_error: null,\n    project_id: null,\n    force: false,\n    started_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "d8768d1d-1d38-5122-abe3-593c0ac186a5",
+      "name": "Code - Init Schedule Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Xác thực header X-N8N-Secret (không phân biệt hoa/thường tên header)\nconst req = $input.first().json || {};\nconst headers = req.headers || {};\nconst body = req.body && typeof req.body === 'object' ? req.body : req;\n\nlet provided = '';\nfor (const [k, v] of Object.entries(headers)) {\n  if (String(k).toLowerCase() === 'x-n8n-secret') {\n    provided = Array.isArray(v) ? String(v[0] || '') : String(v || '');\n    break;\n  }\n}\n\nconst expected = String($env.N8N_WEBHOOK_SECRET || '');\nconst authorized = expected.length > 0 && provided.trim() === expected.trim();\n\nreturn [{\n  json: {\n    flow_name: 'flow10_weekly_report',\n    trigger_source: 'webhook',\n    is_webhook: true,\n    authorized,\n    auth_error: authorized ? null : (expected.length === 0 ? 'N8N_WEBHOOK_SECRET is not configured on n8n server' : 'Invalid or missing X-N8N-Secret header'),\n    project_id: body.project_id || null,\n    force: body.force === true,\n    started_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "49506daf-468c-5aea-8b33-01e159d25279",
+      "name": "Code - Verify Webhook Secret",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        180
+      ]
     },
     {
       "parameters": {
@@ -81,16 +151,17 @@
             "caseSensitive": true,
             "leftValue": "",
             "typeValidation": "strict",
-            "version": 1
+            "version": 2
           },
           "conditions": [
             {
-              "id": "cond_has_tasks",
-              "leftValue": "={{ $input.all().length }}",
-              "rightValue": 0,
+              "id": "f10-cond-auth",
+              "leftValue": "={{ $json.authorized }}",
+              "rightValue": true,
               "operator": {
-                "type": "number",
-                "operation": "gt"
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
               }
             }
           ],
@@ -98,181 +169,149 @@
         },
         "options": {}
       },
-      "id": "9d2d2f1d-fb4a-4a8f-8225-051c3b79cad5",
-      "name": "4. Check Has Tasks1",
+      "id": "ef6ac57b-077f-5057-b1a6-309e0993288b",
+      "name": "IF - Webhook Authorized",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        -144,
-        784
+        440,
+        180
       ]
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "empty_msg",
-              "name": "status",
-              "value": "NO_TASKS_COMPLETED_THIS_WEEK",
-              "type": "string"
-            }
-          ]
-        },
-        "options": {}
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, flow: 'flow10_weekly_report', error: $json.auth_error || 'Unauthorized' }) }}",
+        "options": {
+          "responseCode": 401
+        }
       },
-      "id": "11843224-c721-4dce-aaf4-aa376d0393c1",
-      "name": "12b. No Tasks Log1",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
+      "id": "f79ab547-8c12-5d10-8d04-bfa3cf649d74",
+      "name": "Respond - 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
       "position": [
-        64,
-        976
-      ]
-    },
-    {
-      "parameters": {
-        "operation": "sort",
-        "sortFieldsUi": {
-          "sortField": [
-            {
-              "fieldName": "story_points",
-              "order": "descending"
-            }
-          ]
-        },
-        "options": {}
-      },
-      "id": "f9aacc7b-80f4-4efe-bb60-b73ffbe078a9",
-      "name": "5. Sort Tasks by Points1",
-      "type": "n8n-nodes-base.itemLists",
-      "typeVersion": 3,
-      "position": [
-        64,
-        672
-      ]
-    },
-    {
-      "parameters": {
-        "aggregate": "aggregateAllItemData",
-        "options": {}
-      },
-      "id": "9389c10a-ae9e-4227-ba4a-3146bd58ef78",
-      "name": "6. Combine Tasks Array1",
-      "type": "n8n-nodes-base.aggregate",
-      "typeVersion": 1,
-      "position": [
-        272,
-        672
-      ]
-    },
-    {
-      "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "prompt_id",
-              "name": "ai_prompt",
-              "value": "={{ \"Bạn là Giám đốc dự án. Dưới đây là danh sách các công việc team đã hoàn thành trong tuần qua:\\n\" + JSON.stringify($json.data) + \"\\n\\nHãy viết một báo cáo tổng kết ngắn gọn.\\nBẮT BUỘC trả về kết quả CHỈ bằng một chuỗi JSON có định dạng sau (không giải thích thêm):\\n{\\n  \\\"ai_summary\\\": \\\"Viết 2-3 câu tóm tắt thành tích của team và những điểm sáng trong tuần\\\",\\n  \\\"completed_tasks_count\\\": \" + $json.data.length + \"\\n}\" }}",
-              "type": "string"
-            }
-          ]
-        },
-        "options": {}
-      },
-      "id": "95387203-6150-44be-807b-3973da3ced02",
-      "name": "7. Build AI Prompt1",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [
-        464,
-        672
-      ]
-    },
-    {
-      "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "raw_id",
-              "name": "raw_text",
-              "value": "={{ $json.content.parts[0].text }}",
-              "type": "string"
-            }
-          ]
-        },
-        "options": {}
-      },
-      "id": "6a24b893-9273-40aa-b053-ce01c8c5cbfd",
-      "name": "9. Extract AI Text1",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [
-        992,
-        672
-      ]
-    },
-    {
-      "parameters": {
-        "jsCode": "const rawText = $input.item.json.raw_text.replace(/```json/g, '').replace(/```/g, '').trim();\nconst parsed = JSON.parse(rawText);\nreturn parsed;"
-      },
-      "id": "ef140972-6647-48d7-a17c-e91ad3e26427",
-      "name": "10. Parse JSON Safety1",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        1200,
-        672
+        620,
+        290
       ]
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO reports (project_id, report_type, ai_summary, metrics)\nVALUES (\n    'a0000001-0000-0000-0000-000000000001', \n    'WEEKLY_REPORT', \n    $${{ $json.ai_summary }}$$,\n    jsonb_build_object('completed_tasks', {{ $json.completed_tasks_count }})\n);",
-        "options": {}
+        "query": "SELECT\n  p.id AS project_id,\n  p.name AS project_name,\n  p.deadline,\n  p.status AS project_status,\n  t.id AS task_id,\n  t.title AS task_title,\n  t.status AS task_status,\n  t.priority,\n  COALESCE(t.story_points, 1) AS story_points,\n  COALESCE(t.is_bottleneck, false) AS is_bottleneck,\n  t.due_date,\n  t.updated_at,\n  t.assignee_id,\n  (\n    SELECT COUNT(*)::int FROM task_logs tl\n    WHERE tl.task_id = t.id AND tl.logged_at >= NOW() - INTERVAL '7 days'\n  ) AS log_events_7d\nFROM projects p\nLEFT JOIN tasks t ON t.project_id = p.id\nWHERE (NULLIF($1::text, '')::uuid IS NOT NULL AND p.id = NULLIF($1::text, '')::uuid)\n   OR (NULLIF($1::text, '')::uuid IS NULL AND p.status = 'ACTIVE')\nORDER BY p.created_at ASC, t.story_points DESC NULLS LAST;",
+        "options": {
+          "queryReplacement": "={{ [ $json.project_id || '' ] }}"
+        }
       },
-      "id": "811628c6-4539-4d46-bdfc-d4d8e01df278",
-      "name": "11. Save Weekly Report1",
+      "id": "f7515da0-b45d-560a-990d-1152117a7001",
+      "name": "Postgres - Fetch Weekly KPIs",
       "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.4,
+      "typeVersion": 2.5,
       "position": [
-        1392,
-        672
+        820,
+        60
       ],
       "credentials": {
         "postgres": {
           "id": "8h92NkUaOJ8thyTF",
           "name": "Postgres account"
         }
-      }
+      },
+      "alwaysOutputData": true
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
+        "operation": "executeQuery",
+        "query": "SELECT\n  m.id AS member_id,\n  m.full_name,\n  m.email,\n  COALESCE(m.productivity_score, 100)::float AS productivity_score,\n  COALESCE(m.email_notifications, true) AS email_notifications,\n  pm.project_id,\n  pm.role,\n  COUNT(t.id) FILTER (WHERE t.status = 'DONE' AND t.updated_at >= NOW() - INTERVAL '7 days')::int AS done_7d,\n  COUNT(t.id) FILTER (WHERE t.status IN ('TODO', 'IN_PROGRESS', 'IN_REVIEW'))::int AS active_tasks,\n  COALESCE(SUM(t.story_points) FILTER (WHERE t.status = 'DONE' AND t.updated_at >= NOW() - INTERVAL '7 days'), 0)::int AS points_done_7d,\n  (\n    SELECT r.risk_score::float FROM reports r\n    WHERE r.report_type = 'DEADLINE_RISK'\n      AND (pm.project_id IS NULL OR r.project_id = pm.project_id)\n    ORDER BY r.created_at DESC LIMIT 1\n  ) AS latest_risk_score\nFROM members m\nLEFT JOIN project_members pm ON pm.member_id = m.id\nLEFT JOIN tasks t ON t.assignee_id = m.id\nGROUP BY m.id, pm.project_id, pm.role\nORDER BY points_done_7d DESC, m.full_name ASC;",
+        "options": {}
+      },
+      "id": "3331e35f-bbb6-5ba6-a27c-6f9af6ba65b7",
+      "name": "Postgres - Fetch Members & Latest Risk",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1040,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Code - Verify Webhook Secret').isExecuted\n  ? $('Code - Verify Webhook Secret').first().json\n  : $('Code - Init Schedule Context').first().json;\n\nconst kpiRows = $('Postgres - Fetch Weekly KPIs').all().map(i => i.json).filter(r => r && r.project_id);\nconst perfRows = $('Postgres - Fetch Members & Latest Risk').all().map(i => i.json).filter(r => r && r.member_id);\n\nif (kpiRows.length === 0) {\n  return [{ json: { has_data: false, trigger_source: ctx.trigger_source, project_id: null, reason: 'Không tìm thấy dự án ACTIVE' } }];\n}\n\nconst targetPid = ctx.project_id || kpiRows[0].project_id;\nconst rows = kpiRows.filter(r => r.project_id === targetPid);\nconst proj = rows[0];\nconst tasks = rows.filter(r => r.task_id);\nconst now = new Date();\nconst sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);\n\nconst totalTasks = tasks.length;\nconst doneTasks = tasks.filter(t => t.task_status === 'DONE');\nconst done7d = doneTasks.filter(t => t.updated_at && new Date(t.updated_at) >= sevenDaysAgo);\nconst inProgress = tasks.filter(t => t.task_status === 'IN_PROGRESS');\nconst bottlenecks = tasks.filter(t => t.is_bottleneck);\nconst overdue = tasks.filter(t => t.task_status !== 'DONE' && t.due_date && new Date(t.due_date) < now);\n\nconst pointsDone7d = done7d.reduce((a, t) => a + Number(t.story_points || 1), 0);\nconst totalLogEvents7d = tasks.reduce((a, t) => a + Number(t.log_events_7d || 0), 0);\nconst completionRate = totalTasks > 0 ? Math.round((doneTasks.length / totalTasks) * 1000) / 10 : 0;\n\n// Gộp member không trùng lặp\nconst memberMap = new Map();\nfor (const m of perfRows) {\n  if (!memberMap.has(m.member_id)) {\n    memberMap.set(m.member_id, {\n      member_id: m.member_id,\n      full_name: m.full_name,\n      email: m.email,\n      productivity_score: m.productivity_score,\n      done_7d: Number(m.done_7d || 0),\n      points_done_7d: Number(m.points_done_7d || 0),\n      active_tasks: Number(m.active_tasks || 0),\n      is_leader: m.project_id === targetPid && ['leader', 'team leader', 'pm', 'manager', 'product owner'].includes(String(m.role || '').toLowerCase()),\n      email_notifications: m.email_notifications !== false,\n      latest_risk_score: m.latest_risk_score\n    });\n  } else if (m.project_id === targetPid && ['leader', 'team leader', 'pm', 'manager', 'product owner'].includes(String(m.role || '').toLowerCase())) {\n    memberMap.get(m.member_id).is_leader = true;\n  }\n}\nconst members = [...memberMap.values()];\nconst latestRiskScore = members.find(m => m.latest_risk_score !== null && m.latest_risk_score !== undefined)?.latest_risk_score ?? null;\n\n// Tính mã tuần ISO (YYYY-Www)\nconst isoDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));\nconst dayNum = isoDate.getUTCDay() || 7;\nisoDate.setUTCDate(isoDate.getUTCDate() + 4 - dayNum);\nconst yearStart = new Date(Date.UTC(isoDate.getUTCFullYear(), 0, 1));\nconst weekNo = Math.ceil((((isoDate - yearStart) / 86400000) + 1) / 7);\nconst weekLabel = `${isoDate.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;\n\nconst leaders = members.filter(m => m.is_leader && m.email_notifications && m.email).map(m => m.email.trim());\nconst fallbackEmails = members.filter(m => m.email_notifications && m.email).map(m => m.email.trim()).slice(0, 1);\nconst recipientEmails = leaders.length > 0 ? [...new Set(leaders)] : (fallbackEmails.length > 0 ? fallbackEmails : ['pm@productivity.local']);\n\nreturn [{\n  json: {\n    has_data: totalTasks > 0,\n    trigger_source: ctx.trigger_source,\n    is_webhook: ctx.is_webhook,\n    force: ctx.force,\n    project_id: targetPid,\n    project_name: proj.project_name,\n    project_deadline: proj.deadline,\n    week_label: weekLabel,\n    dedup_key: `weekly-report:${targetPid}:${weekLabel}`,\n    latest_risk_score: latestRiskScore,\n    top_task_id: done7d[0]?.task_id || tasks[0]?.task_id || null,\n    recipient_emails: recipientEmails,\n    members,\n    metrics: {\n      week_label: weekLabel,\n      total_tasks: totalTasks,\n      completed_total: doneTasks.length,\n      completed_tasks_7d: done7d.length,\n      completed_points_7d: pointsDone7d,\n      in_progress_tasks: inProgress.length,\n      bottleneck_tasks: bottlenecks.length,\n      overdue_tasks: overdue.length,\n      completion_rate_pct: completionRate,\n      log_events_7d: totalLogEvents7d,\n      latest_risk_score: latestRiskScore\n    },\n    highlights_seed: done7d.slice(0, 5).map(t => ({ title: t.task_title, points: t.story_points })),\n    bottleneck_seed: bottlenecks.slice(0, 5).map(t => ({ title: t.task_title, priority: t.priority })),\n    overdue_seed: overdue.slice(0, 5).map(t => ({ title: t.task_title, due_date: t.due_date }))\n  }\n}];"
+      },
+      "id": "c769baac-9184-572b-adab-30527e14f255",
+      "name": "Code - Aggregate Weekly Metrics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
             {
-              "id": "status_id",
-              "name": "execution_status",
-              "value": "SUCCESS",
-              "type": "string"
-            },
-            {
-              "id": "time_id",
-              "name": "executed_at",
-              "value": "={{ $now }}",
-              "type": "string"
+              "id": "f10-cond-data",
+              "leftValue": "={{ $json.has_data }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
             }
-          ]
+          ],
+          "combinator": "and"
         },
         "options": {}
       },
-      "id": "1c29fff5-350c-45b5-8d41-56f127bc6a08",
-      "name": "12. Audit Success Log1",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
+      "id": "2fa1cabe-07ec-5ac8-b67a-3ba4a78ce2d7",
+      "name": "IF - Has Weekly Data",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
       "position": [
-        1600,
-        672
+        1480,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    ok: true,\n    flow: 'flow10_weekly_report',\n    status: 'NO_DATA',\n    project_id: $json.project_id || null,\n    message: $json.reason || 'Không có task nào trong tuần để lập báo cáo.'\n  }\n}];"
+      },
+      "id": "c1fdedb3-513e-51e7-9e01-92e411e312f9",
+      "name": "Code - Build No Data Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        210
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst prompt = `Bạn là Giám đốc Dự án (AI Executive Reporter). Hãy viết báo cáo điều hành tuần ${d.week_label} bằng tiếng Việt chuyên nghiệp:\n\n- Dự án: ${d.project_name} (Deadline: ${d.project_deadline})\n- Tiến độ tổng: ${d.metrics.completed_total}/${d.metrics.total_tasks} task (${d.metrics.completion_rate_pct}%)\n- Hoàn thành trong 7 ngày: ${d.metrics.completed_tasks_7d} task (${d.metrics.completed_points_7d} story points)\n- Đang làm: ${d.metrics.in_progress_tasks} | Quá hạn: ${d.metrics.overdue_tasks} | Bottleneck: ${d.metrics.bottleneck_tasks}\n- Điểm rủi ro gần nhất: ${d.latest_risk_score !== null ? d.latest_risk_score + '/100' : 'Chưa có'}\n- Hoạt động cập nhật trạng thái 7d: ${d.metrics.log_events_7d} lượt\n\nHIỆU SUẤT THÀNH VIÊN:\n${JSON.stringify(d.members.map(m => ({ name: m.full_name, done_7d: m.done_7d, points_7d: m.points_done_7d, active: m.active_tasks })), null, 2)}\n\nTASK HOÀN THÀNH TIÊU BIỂU: ${JSON.stringify(d.highlights_seed)}\nBOTTLENECK: ${JSON.stringify(d.bottleneck_seed)}\nQUÁ HẠN: ${JSON.stringify(d.overdue_seed)}\n\nBẮT BUỘC trả về JSON THUẦN (không markdown fence):\n{\n  \"executive_summary\": \"Tóm tắt điều hành 2-3 câu cho ban quản lý\",\n  \"highlights\": [\"điểm sáng 1\", \"điểm sáng 2\"],\n  \"risks\": [\"rủi ro 1\", \"rủi ro 2\"],\n  \"next_actions\": [\"hành động tuần tới 1\", \"hành động tuần tới 2\", \"hành động tuần tới 3\"]\n}`;\n\nreturn [{ json: { ...d, ai_prompt: prompt } }];"
+      },
+      "id": "6a14bd30-e232-5ff3-b1ee-2ede31b8734a",
+      "name": "Code - Build Gemini Executive Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1860,
+        60
       ]
     },
     {
@@ -292,146 +331,550 @@
         "builtInTools": {},
         "options": {}
       },
+      "id": "cba5a865-3619-5e33-9b68-2eb59eb7308e",
+      "name": "Gemini - Draft Executive Report",
       "type": "@n8n/n8n-nodes-langchain.googleGemini",
       "typeVersion": 1.2,
       "position": [
-        688,
-        672
+        2080,
+        60
       ],
-      "id": "edaba75b-6b20-47b7-9d9a-7f89c399c7b8",
-      "name": "Message a model",
       "credentials": {
         "googlePalmApi": {
           "id": "FM0Q328pa4LU4fDH",
           "name": "Google Gemini(PaLM) Api account"
         }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Code - Build Gemini Executive Prompt').first().json;\nconst aiOut = $input.first()?.json || {};\n\nlet rawText = '';\nif (typeof aiOut.content?.parts?.[0]?.text === 'string') rawText = aiOut.content.parts[0].text;\nelse if (typeof aiOut.response === 'string') rawText = aiOut.response;\nelse if (typeof aiOut.text === 'string') rawText = aiOut.text;\n\nconst fallback = (reason) => {\n  const execSum = `Tuần ${ctx.week_label}, dự án \"${ctx.project_name}\" đạt tiến độ tổng ${ctx.metrics.completion_rate_pct}% `\n    + `(${ctx.metrics.completed_tasks_7d} task / ${ctx.metrics.completed_points_7d} SP hoàn thành trong 7 ngày). `\n    + `Hiện có ${ctx.metrics.overdue_tasks} task quá hạn và ${ctx.metrics.bottleneck_tasks} task bottleneck.`;\n  return {\n    ai_source: 'RULE_BASED_FALLBACK',\n    fallback_reason: reason,\n    executive_summary: execSum,\n    highlights: ctx.highlights_seed.length > 0 ? ctx.highlights_seed.map(t => `Hoàn thành: ${t.title} (${t.points} SP)`) : ['Duy trì nhịp độ triển khai các hạng mục trọng tâm.'],\n    risks: [\n      ctx.metrics.overdue_tasks > 0 ? `${ctx.metrics.overdue_tasks} task đang quá hạn cần xử lý ngay.` : 'Chưa ghi nhận rủi ro quá hạn nghiêm trọng.',\n      ctx.metrics.bottleneck_tasks > 0 ? `${ctx.metrics.bottleneck_tasks} task gắn cờ bottleneck.` : 'Cần theo dõi tải công việc trong sprint kế tiếp.'\n    ],\n    next_actions: [\n      'Ưu tiên đóng các task quá hạn trong đầu tuần tới.',\n      'Rà soát phân bổ nguồn lực tại buổi standup thứ Hai.',\n      'Cập nhật ước lượng giờ làm cho các task đang triển khai.'\n    ]\n  };\n};\n\nlet res;\nif (aiOut.error || !rawText.trim()) {\n  res = fallback(aiOut.error ? String(aiOut.error.message || aiOut.error) : 'Empty AI response');\n} else {\n  try {\n    const cleaned = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();\n    const m = cleaned.match(/\\{[\\s\\S]*\\}/);\n    const parsed = JSON.parse(m ? m[0] : cleaned);\n    const execSum = String(parsed.executive_summary || parsed.ai_summary || '').trim();\n    if (!execSum) throw new Error('Missing executive_summary');\n    res = {\n      ai_source: 'GEMINI',\n      fallback_reason: null,\n      executive_summary: execSum,\n      highlights: Array.isArray(parsed.highlights) ? parsed.highlights.map(String).slice(0, 6) : [],\n      risks: Array.isArray(parsed.risks) ? parsed.risks.map(String).slice(0, 6) : [],\n      next_actions: Array.isArray(parsed.next_actions) ? parsed.next_actions.map(String).slice(0, 6) : []\n    };\n  } catch (err) {\n    res = fallback(`Invalid AI JSON: ${err.message}`);\n  }\n}\n\nreturn [{\n  json: {\n    ...ctx,\n    ai_source: res.ai_source,\n    fallback_reason: res.fallback_reason,\n    ai_summary: res.executive_summary,\n    summary: res.executive_summary,\n    highlights: res.highlights,\n    risks: res.risks,\n    next_actions: res.next_actions,\n    forecast_summary: {\n      week_label: ctx.week_label,\n      ai_source: res.ai_source,\n      highlights: res.highlights,\n      risks: res.risks,\n      next_actions: res.next_actions\n    }\n  }\n}];"
+      },
+      "id": "84f45a41-aa9b-5bdb-aa21-370ae6251f20",
+      "name": "Code - Validate AI & Fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2300,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO reports (\n  project_id,\n  report_type,\n  risk_score,\n  ai_summary,\n  summary,\n  metrics,\n  forecast_summary\n)\nVALUES (\n  $1::uuid,\n  'WEEKLY_EXECUTIVE',\n  $2::numeric(5,2),\n  $3::text,\n  $4::text,\n  $5::jsonb,\n  $6::jsonb\n)\nRETURNING id, project_id, report_type, created_at;",
+        "options": {
+          "queryReplacement": "={{ [ $json.project_id, $json.latest_risk_score, $json.ai_summary, $json.summary, JSON.stringify($json.metrics || {}), JSON.stringify($json.forecast_summary || {}) ] }}"
+        }
+      },
+      "id": "d43a7150-fc8f-5756-85c8-fb56aef67505",
+      "name": "Postgres - Save Weekly Executive Report",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2520,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
       }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO activity_history (task_id, action_type, old_value, new_value, metadata)\nSELECT t.id, 'WEEKLY_REPORT_GENERATED', NULL, $2::varchar(100), $3::jsonb\nFROM tasks t\nWHERE t.id = NULLIF($1, '')::uuid;",
+        "options": {
+          "queryReplacement": "={{ [ $('Code - Validate AI & Fallback').first().json.top_task_id || '', $('Code - Validate AI & Fallback').first().json.week_label, JSON.stringify({ report_id: $('Postgres - Save Weekly Executive Report').first().json.id, flow: 'flow10_weekly_report', ai_source: $('Code - Validate AI & Fallback').first().json.ai_source }) ] }}"
+        }
+      },
+      "id": "c926a4fc-199b-5f69-9233-5c6fbf599cbc",
+      "name": "Postgres - Log Weekly Activity",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2740,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COUNT(*)::int AS sent_count\nFROM email_notifications\nWHERE flow_name = 'flow10_weekly_report'\n  AND dedup_key = $1::varchar(255)\n  AND status = 'SENT'\n  AND sent_at >= NOW() - INTERVAL '6 days';",
+        "options": {
+          "queryReplacement": "={{ [ $('Code - Validate AI & Fallback').first().json.dedup_key ] }}"
+        }
+      },
+      "id": "0c376b19-354a-5a02-956f-90962543d178",
+      "name": "Postgres - Check Weekly Cooldown",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3020,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f10-cond-send",
+              "leftValue": "={{ Number($json.sent_count || 0) === 0 || $('Code - Validate AI & Fallback').first().json.force === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "042b376d-01a6-585b-8417-c27edaf85312",
+      "name": "IF - Can Send Newsletter",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3240,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Code - Validate AI & Fallback').first().json;\nconst m = d.metrics;\nconst memberRowsHtml = (d.members || []).map(mb => `\n  <tr>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;\">${mb.full_name}</td>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;text-align:center;\">${mb.done_7d}</td>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;text-align:center;\">${mb.points_done_7d}</td>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;text-align:center;\">${mb.active_tasks}</td>\n    <td style=\"padding:8px;border:1px solid #e5e7eb;text-align:center;\">${mb.productivity_score}</td>\n  </tr>`).join('');\n\nconst li = (arr) => (arr || []).map(x => `<li style=\"margin-bottom:4px;\">${x}</li>`).join('');\nconst to = (d.recipient_emails || ['pm@productivity.local']).join(', ');\nconst subject = `[Báo cáo tuần ${d.week_label}] ${d.project_name} — Tiến độ ${m.completion_rate_pct}%`;\n\nconst html = `\n<div style=\"font-family:Arial,sans-serif;max-width:720px;margin:auto;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;background:#ffffff;\">\n  <div style=\"background:linear-gradient(135deg,#1e3a8a,#4f46e5);color:#fff;padding:22px 24px;\">\n    <h2 style=\"margin:0;font-size:20px;\">Báo cáo Điều hành Tuần ${d.week_label}</h2>\n    <p style=\"margin:6px 0 0;font-size:13px;opacity:0.9;\">Dự án: <strong>${d.project_name}</strong> | Deadline: ${d.project_deadline}</p>\n  </div>\n  <div style=\"padding:20px 24px;color:#1f2937;\">\n    <table style=\"width:100%;border-collapse:separate;border-spacing:8px 0;margin:0 -8px 18px;\">\n      <tr>\n        <td style=\"background:#eff6ff;border-radius:8px;padding:12px;text-align:center;\">\n          <div style=\"font-size:11px;color:#1d4ed8;\">TIẾN ĐỘ TỔNG</div>\n          <div style=\"font-size:22px;font-weight:bold;color:#1e3a8a;\">${m.completion_rate_pct}%</div>\n        </td>\n        <td style=\"background:#ecfdf5;border-radius:8px;padding:12px;text-align:center;\">\n          <div style=\"font-size:11px;color:#047857;\">HOÀN THÀNH 7 NGÀY</div>\n          <div style=\"font-size:22px;font-weight:bold;color:#065f46;\">${m.completed_tasks_7d} (${m.completed_points_7d} SP)</div>\n        </td>\n        <td style=\"background:#fef3c7;border-radius:8px;padding:12px;text-align:center;\">\n          <div style=\"font-size:11px;color:#b45309;\">BOTTLENECK</div>\n          <div style=\"font-size:22px;font-weight:bold;color:#92400e;\">${m.bottleneck_tasks}</div>\n        </td>\n        <td style=\"background:#fef2f2;border-radius:8px;padding:12px;text-align:center;\">\n          <div style=\"font-size:11px;color:#b91c1c;\">QUÁ HẠN</div>\n          <div style=\"font-size:22px;font-weight:bold;color:#991b1b;\">${m.overdue_tasks}</div>\n        </td>\n      </tr>\n    </table>\n    <h3 style=\"font-size:14px;color:#111827;margin:0 0 6px;\">Tóm tắt điều hành (Executive Summary)</h3>\n    <p style=\"font-size:13px;line-height:1.5;margin-top:0;\">${d.ai_summary}</p>\n    <h3 style=\"font-size:14px;color:#065f46;margin:14px 0 6px;\">Điểm sáng nổi bật</h3>\n    <ul style=\"font-size:13px;margin-top:0;\">${li(d.highlights)}</ul>\n    <h3 style=\"font-size:14px;color:#b91c1c;margin:14px 0 6px;\">Rủi ro cần lưu ý</h3>\n    <ul style=\"font-size:13px;margin-top:0;\">${li(d.risks)}</ul>\n    <h3 style=\"font-size:14px;color:#1d4ed8;margin:14px 0 6px;\">Hành động tuần tới</h3>\n    <ul style=\"font-size:13px;margin-top:0;\">${li(d.next_actions)}</ul>\n    <h3 style=\"font-size:14px;color:#111827;margin:18px 0 6px;\">Bảng hiệu suất thành viên</h3>\n    <table style=\"width:100%;border-collapse:collapse;font-size:12px;\">\n      <thead><tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:8px;border:1px solid #e5e7eb;text-align:left;\">Thành viên</th>\n        <th style=\"padding:8px;border:1px solid #e5e7eb;\">Done (7d)</th>\n        <th style=\"padding:8px;border:1px solid #e5e7eb;\">SP (7d)</th>\n        <th style=\"padding:8px;border:1px solid #e5e7eb;\">Đang mở</th>\n        <th style=\"padding:8px;border:1px solid #e5e7eb;\">Điểm năng suất</th>\n      </tr></thead>\n      <tbody>${memberRowsHtml}</tbody>\n    </table>\n    <p style=\"font-size:11px;color:#6b7280;margin-top:18px;\">Nguồn: ${d.ai_source} | Risk gần nhất: ${d.latest_risk_score !== null ? d.latest_risk_score + '/100' : 'N/A'}</p>\n  </div>\n</div>`;\n\nreturn [{\n  json: {\n    to,\n    recipient_role: 'PM_EXECUTIVE',\n    task_title: `${d.project_name} (${d.week_label})`,\n    subject,\n    text: d.ai_summary,\n    html,\n    project_id: d.project_id,\n    flow_name: 'flow10_weekly_report',\n    dedup_key: d.dedup_key,\n    payload_summary: {\n      week_label: d.week_label,\n      completion_rate_pct: m.completion_rate_pct,\n      ai_source: d.ai_source\n    }\n  }\n}];"
+      },
+      "id": "5b60ed82-c2d4-5f9c-8577-252f02649e74",
+      "name": "Code - Render Executive Newsletter HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3480,
+        -30
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.NEXT_APP_URL || 'http://host.docker.internal:3000').replace(/\\/$/, '') + '/api/mail/send' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-N8N-Secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET || '' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $json.to, subject: $json.subject, text: $json.text, html: $json.html, recipient_role: $json.recipient_role, task_title: $json.task_title }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "1a2a4e97-7483-5ba9-bfe2-77e76c80a080",
+      "name": "HTTP - Send Newsletter Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3700,
+        -30
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Code - Render Executive Newsletter HTML').first().json;\nconst res = $input.first()?.json || {};\nconst ok = res.success === true && !res.error;\nreturn [{\n  json: {\n    project_id: req.project_id,\n    flow_name: req.flow_name,\n    recipient_email: req.to,\n    subject: req.subject,\n    dedup_key: req.dedup_key,\n    status: ok ? 'SENT' : 'FAILED',\n    error_message: ok ? null : String(res.error?.message || res.error || 'Email API returned failure'),\n    payload_summary: req.payload_summary\n  }\n}];"
+      },
+      "id": "fc0b4cf3-f9d4-5e9a-b0c6-4fb7b26076e2",
+      "name": "Code - Build Email Log Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3920,
+        -30
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO email_notifications (\n  project_id, flow_name, recipient_email, subject, dedup_key, status, error_message, payload_summary\n)\nVALUES (\n  NULLIF($1, '')::uuid, $2::varchar(64), $3::varchar(255), $4::text, $5::varchar(255), $6::varchar(24), $7::text, $8::jsonb\n);",
+        "options": {
+          "queryReplacement": "={{ [ $json.project_id || '', $json.flow_name, $json.recipient_email, $json.subject, $json.dedup_key, $json.status, $json.error_message, JSON.stringify($json.payload_summary || {}) ] }}"
+        }
+      },
+      "id": "44a33c65-104c-54e1-84d9-cee0ac8f7b3f",
+      "name": "Postgres - Log Email Notification",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        4140,
+        -30
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO email_notifications (\n  project_id, flow_name, recipient_email, subject, dedup_key, status, error_message, payload_summary\n)\nVALUES (\n  NULLIF($1, '')::uuid, 'flow10_weekly_report', $2::varchar(255), $3::text, $4::varchar(255), 'SKIPPED', 'Báo cáo tuần này đã được gửi trong 6 ngày gần nhất', $5::jsonb\n);",
+        "options": {
+          "queryReplacement": "={{ [ $('Code - Validate AI & Fallback').first().json.project_id || '', ($('Code - Validate AI & Fallback').first().json.recipient_emails || ['pm@productivity.local']).join(', '), '[Báo cáo tuần ' + $('Code - Validate AI & Fallback').first().json.week_label + '] ' + $('Code - Validate AI & Fallback').first().json.project_name, $('Code - Validate AI & Fallback').first().json.dedup_key, JSON.stringify({ week_label: $('Code - Validate AI & Fallback').first().json.week_label }) ] }}"
+        }
+      },
+      "id": "7c63bfb4-1561-5715-a0cb-d821f29c5696",
+      "name": "Postgres - Log Email Skipped (Weekly)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3600,
+        190
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "8h92NkUaOJ8thyTF",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Code - Validate AI & Fallback').first().json;\nconst report = $('Postgres - Save Weekly Executive Report').isExecuted ? $('Postgres - Save Weekly Executive Report').first().json : null;\nlet emailStatus = 'SKIPPED';\nif ($('Code - Build Email Log Status').isExecuted) {\n  emailStatus = $('Code - Build Email Log Status').first().json.status;\n} else if ($('Postgres - Log Email Skipped (Weekly)').isExecuted) {\n  emailStatus = 'SKIPPED_COOLDOWN';\n}\n\nreturn [{\n  json: {\n    ok: true,\n    flow: 'flow10_weekly_report',\n    trigger_source: d.trigger_source,\n    project_id: d.project_id,\n    project_name: d.project_name,\n    week_label: d.week_label,\n    report_id: report?.id || null,\n    ai_source: d.ai_source,\n    email_status: emailStatus,\n    metrics: d.metrics,\n    summary: d.summary\n  }\n}];"
+      },
+      "id": "d607551a-3ce5-58b6-9ffe-b4480ddfec21",
+      "name": "Code - Build Response Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4500,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "99a9bec8-bfee-5c09-9266-958939fb2c0f",
+      "name": "Respond - 200 JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        4740,
+        120
+      ],
+      "onError": "continueRegularOutput"
     }
   ],
   "pinData": {},
   "connections": {
-    "1. Schedule Trigger1": {
+    "Schedule - Monday 08:30": {
       "main": [
         [
           {
-            "node": "2. Set Report Config1",
+            "node": "Code - Init Schedule Context",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "2. Set Report Config1": {
+    "Code - Init Schedule Context": {
       "main": [
         [
           {
-            "node": "3. Fetch Completed Tasks1",
+            "node": "Postgres - Fetch Weekly KPIs",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "3. Fetch Completed Tasks1": {
+    "Webhook - Weekly Report": {
       "main": [
         [
           {
-            "node": "4. Check Has Tasks1",
+            "node": "Code - Verify Webhook Secret",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "4. Check Has Tasks1": {
+    "Code - Verify Webhook Secret": {
       "main": [
         [
           {
-            "node": "5. Sort Tasks by Points1",
+            "node": "IF - Webhook Authorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Webhook Authorized": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Fetch Weekly KPIs",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "12b. No Tasks Log1",
+            "node": "Respond - 401 Unauthorized",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "5. Sort Tasks by Points1": {
+    "Postgres - Fetch Weekly KPIs": {
       "main": [
         [
           {
-            "node": "6. Combine Tasks Array1",
+            "node": "Postgres - Fetch Members & Latest Risk",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "6. Combine Tasks Array1": {
+    "Postgres - Fetch Members & Latest Risk": {
       "main": [
         [
           {
-            "node": "7. Build AI Prompt1",
+            "node": "Code - Aggregate Weekly Metrics",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "7. Build AI Prompt1": {
+    "Code - Aggregate Weekly Metrics": {
       "main": [
         [
           {
-            "node": "Message a model",
+            "node": "IF - Has Weekly Data",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "9. Extract AI Text1": {
+    "IF - Has Weekly Data": {
       "main": [
         [
           {
-            "node": "10. Parse JSON Safety1",
+            "node": "Code - Build Gemini Executive Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - Build No Data Response",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "10. Parse JSON Safety1": {
+    "Code - Build No Data Response": {
       "main": [
         [
           {
-            "node": "11. Save Weekly Report1",
+            "node": "Respond - 200 JSON",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "11. Save Weekly Report1": {
+    "Code - Build Gemini Executive Prompt": {
       "main": [
         [
           {
-            "node": "12. Audit Success Log1",
+            "node": "Gemini - Draft Executive Report",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Message a model": {
+    "Gemini - Draft Executive Report": {
       "main": [
         [
           {
-            "node": "9. Extract AI Text1",
+            "node": "Code - Validate AI & Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Validate AI & Fallback": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Save Weekly Executive Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Save Weekly Executive Report": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Log Weekly Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Weekly Activity": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Check Weekly Cooldown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Check Weekly Cooldown": {
+      "main": [
+        [
+          {
+            "node": "IF - Can Send Newsletter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Can Send Newsletter": {
+      "main": [
+        [
+          {
+            "node": "Code - Render Executive Newsletter HTML",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres - Log Email Skipped (Weekly)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Render Executive Newsletter HTML": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Send Newsletter Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Send Newsletter Email": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Email Log Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Email Log Status": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Log Email Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Email Notification": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Response Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Email Skipped (Weekly)": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Response Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Response Payload": {
+      "main": [
+        [
+          {
+            "node": "Respond - 200 JSON",
             "type": "main",
             "index": 0
           }
@@ -442,9 +885,10 @@
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "binaryMode": "separate"
+    "binaryMode": "separate",
+    "timezone": "Asia/Ho_Chi_Minh"
   },
-  "versionId": "4b2643e2-193e-4500-bde1-09b0f4fcdf6f",
+  "versionId": "f709a366-748a-55a9-a9bd-b4fcd7d93a81",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "ba2ff6236c53cc3094a25409901a5f23d54d6d0427ae4975062e6154d2291e5f"

@@ -1,6 +1,6 @@
 'use client';
 
-import { Task, PRIORITY_COLORS, TaskStatus, TASK_STATUSES } from '@/lib/types';
+import { Task, PRIORITY_COLORS, RISK_LEVEL_COLORS, TaskStatus, TASK_STATUSES } from '@/lib/types';
 
 interface TaskCardProps {
   task: Task;
@@ -20,6 +20,11 @@ export default function TaskCard({ task, onStatusChange, isUpdating }: TaskCardP
   };
 
   const isOverdue = task.due_date && new Date(task.due_date) < new Date() && task.status !== 'DONE';
+  const isForecastLate =
+    task.status !== 'DONE' &&
+    Boolean(task.forecast_due_at && task.due_date && new Date(task.forecast_due_at) > new Date(task.due_date));
+  const showRiskBadge =
+    task.status !== 'DONE' && task.risk_level && task.risk_level !== 'LOW';
 
   return (
     <div
@@ -80,6 +85,25 @@ export default function TaskCard({ task, onStatusChange, isUpdating }: TaskCardP
       {task.is_bottleneck && (
         <div className="mb-2 rounded bg-red-50 px-2 py-1 text-xs text-red-600">
           🚨 Bottleneck detected
+        </div>
+      )}
+
+      {/* Risk & Forecast late warning (Luồng 9) */}
+      {(showRiskBadge || isForecastLate) && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5">
+          {showRiskBadge && task.risk_level && (
+            <span
+              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${RISK_LEVEL_COLORS[task.risk_level]}`}
+              title={task.risk_score !== undefined ? `Risk score: ${task.risk_score}%` : undefined}
+            >
+              Risk: {task.risk_level}
+            </span>
+          )}
+          {isForecastLate && (
+            <span className="rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold text-orange-700 border border-orange-200">
+              Dự báo trễ hạn
+            </span>
+          )}
         </div>
       )}
 
