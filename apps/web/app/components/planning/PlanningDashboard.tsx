@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Task, Project, PRIORITY_COLORS } from '@/lib/types';
 import {
   FLOWS,
@@ -157,6 +158,9 @@ export default function PlanningDashboard() {
   const [chainRunning, setChainRunning] = useState(false);
   const [changes, setChanges] = useState<Record<string, ChangeInfo>>({});
   const [filter, setFilter] = useState<Filter>('all');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
+  const [showAllTasks, setShowAllTasks] = useState(false);
 
   const tasksRef = useRef<Task[]>([]);
 
@@ -282,6 +286,39 @@ export default function PlanningDashboard() {
     setChainRunning(false);
   };
 
+  // ---------- Xóa task ----------
+  const deleteTask = async (id: string) => {
+    if (!confirm('Xóa task này khỏi cơ sở dữ liệu?')) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/tasks/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        setSelectedIds((prev) => prev.filter((x) => x !== id));
+        await refresh();
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const bulkDelete = async (payload: { ids?: string[]; scope?: 'unassigned' }, confirmMsg: string) => {
+    if (!projectId || !confirm(confirmMsg)) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/tasks`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        setSelectedIds([]);
+        await refresh();
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   // ---------- Số liệu ----------
   const busy = chainRunning || Object.values(runs).some((r) => r.status === 'running');
   const stats = useMemo(() => {
@@ -327,6 +364,13 @@ export default function PlanningDashboard() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+            >
+              <span>📊</span>
+              <span>Bảng Kanban</span>
+            </Link>
             <label className="flex items-center gap-2 text-sm text-slate-600">
               Dự án
               <select
@@ -357,8 +401,8 @@ export default function PlanningDashboard() {
         <section className="grid grid-cols-2 gap-3 md:grid-cols-5">
           {[
             { label: 'Tổng task', value: stats.total, note: 'trong dự án', color: 'text-slate-900' },
-            { label: 'Chưa có người làm', value: stats.unassigned, note: '→ Bước 2, 3', color: 'text-amber-600' },
-            { label: 'Chưa có hạn chót', value: stats.unscheduled, note: '→ Bước 4', color: 'text-sky-600' },
+            { label: 'Chưa có người làm', value: stats.unassigned, note: 'chờ phân công', color: 'text-amber-600' },
+            { label: 'Chưa có hạn chót', value: stats.unscheduled, note: 'chờ xếp lịch', color: 'text-sky-600' },
             { label: 'Thành viên đầy tải', value: `${stats.overloaded}/${members.length}`, note: 'đạt tải tối đa', color: 'text-red-600' },
             {
               label: 'Rủi ro trễ hạn',
@@ -375,13 +419,13 @@ export default function PlanningDashboard() {
           ))}
         </section>
 
-        {/* ================= QUY TRÌNH 4 BƯỚC ================= */}
+        {/* ================= QUY TRÌNH TỰ ĐỘNG ================= */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-lg font-bold text-slate-900">Quy trình tự động</h2>
+              <h2 className="text-lg font-bold text-slate-900">Quy trình tự động hóa</h2>
               <p className="text-sm text-slate-500">
-                Bấm vào từng bước để xem chi tiết và chạy riêng, hoặc chạy cả quy trình một lần.
+                Chọn từng tác vụ để cấu hình và thực thi riêng lẻ, hoặc chạy tự động toàn bộ quy trình.
               </p>
             </div>
             <button
@@ -408,8 +452,8 @@ export default function PlanningDashboard() {
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                        Bước {idx + 1} · Luồng {id}
+                      <span className="text-xs font-bold tracking-wider text-slate-400">
+                        0{idx + 1}
                       </span>
                       <span className="flex items-center gap-1.5 text-xs text-slate-500">
                         <StatusDot status={r.status} />
@@ -470,15 +514,14 @@ export default function PlanningDashboard() {
           </div>
         </section>
 
-        {/* ================= CHI TIẾT BƯỚC + NHẬT KÝ ================= */}
+        {/* ================= CHI TIẾT TÁC VỤ + NHẬT KÝ ================= */}
         <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          {/* Chi tiết bước đang chọn */}
+          {/* Chi tiết tác vụ đang chọn */}
           <div className={`rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-2`}>
             <div className={`rounded-t-2xl px-5 py-3 ${flow.theme.soft}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className={`text-lg font-bold ${flow.theme.text}`}>
-                  {flow.icon} Bước {PIPELINE.indexOf(selected) + 1}: {flow.title}
-                  <span className="ml-2 text-xs font-medium text-slate-500">(Luồng {flow.id} · {flow.nodes} node n8n)</span>
+                  {flow.icon} {flow.title}
                 </h2>
                 <div className="flex flex-wrap gap-1">
                   {flow.services.map((s) => (
@@ -574,7 +617,7 @@ export default function PlanningDashboard() {
                     disabled={busy || !projectId}
                     className={`rounded-lg px-4 py-2 text-sm font-semibold text-white shadow disabled:cursor-not-allowed disabled:opacity-50 ${flow.theme.button}`}
                   >
-                    {run.status === 'running' ? '⏳ Đang chạy…' : '▶ Chạy bước này'}
+                    {run.status === 'running' ? '⏳ Đang chạy…' : '▶ Thực thi'}
                   </button>
                   <span className="flex items-center gap-1.5 text-sm text-slate-500">
                     <StatusDot status={run.status} />
@@ -720,7 +763,10 @@ export default function PlanningDashboard() {
               ).map(([key, label]) => (
                 <button
                   key={key}
-                  onClick={() => setFilter(key)}
+                  onClick={() => {
+                    setFilter(key);
+                    setSelectedIds([]);
+                  }}
                   className={`rounded-full px-3 py-1 text-xs font-medium transition ${
                     filter === key ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
@@ -728,6 +774,34 @@ export default function PlanningDashboard() {
                   {label}
                 </button>
               ))}
+              {selectedIds.length > 0 && (
+                <button
+                  onClick={() =>
+                    bulkDelete(
+                      { ids: selectedIds },
+                      `Xóa ${selectedIds.length} task đã chọn khỏi cơ sở dữ liệu?`
+                    )
+                  }
+                  disabled={deleting}
+                  className="rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  🗑️ Xóa đã chọn ({selectedIds.length})
+                </button>
+              )}
+              {stats.unassigned > 0 && (
+                <button
+                  onClick={() =>
+                    bulkDelete(
+                      { scope: 'unassigned' },
+                      `Xóa tất cả ${stats.unassigned} task chưa có người làm?`
+                    )
+                  }
+                  disabled={deleting}
+                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                >
+                  🧹 Dọn task chưa gán ({stats.unassigned})
+                </button>
+              )}
               <button
                 onClick={() => refresh()}
                 className="rounded-lg border border-slate-300 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50"
@@ -738,79 +812,131 @@ export default function PlanningDashboard() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                  <th className="py-2 pr-3">Task</th>
-                  <th className="py-2 pr-3">Ưu tiên</th>
-                  <th className="py-2 pr-3 text-center">SP</th>
-                  <th className="py-2 pr-3">Kỹ năng cần</th>
-                  <th className="py-2 pr-3">Người làm</th>
-                  <th className="py-2 pr-3">Hạn chót</th>
-                  <th className="py-2">Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleTasks.map((t) => {
-                  const ch = changes[t.id];
-                  return (
-                    <tr
-                      key={t.id}
-                      className={`border-b border-slate-100 align-top transition-colors ${ch ? 'bg-yellow-50' : ''}`}
-                    >
-                      <td className="py-2 pr-3">
-                        <p className="font-medium text-slate-900">{t.title}</p>
-                        {ch && (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {ch.kinds.map((k) => (
-                              <span key={k} className="rounded bg-yellow-200 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-800">
-                                {CHANGE_LABEL[k]}
+            {(() => {
+              const displayed = showAllTasks ? visibleTasks : visibleTasks.slice(0, 15);
+              const allChecked = displayed.length > 0 && displayed.every((t) => selectedIds.includes(t.id));
+              return (
+                <>
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                        <th className="w-8 py-2 pr-2">
+                          <input
+                            type="checkbox"
+                            checked={allChecked}
+                            onChange={(e) =>
+                              setSelectedIds(e.target.checked ? displayed.map((t) => t.id) : [])
+                            }
+                            aria-label="Chọn tất cả task đang hiển thị"
+                          />
+                        </th>
+                        <th className="py-2 pr-3">Task</th>
+                        <th className="py-2 pr-3">Ưu tiên</th>
+                        <th className="py-2 pr-3 text-center">SP</th>
+                        <th className="py-2 pr-3">Kỹ năng cần</th>
+                        <th className="py-2 pr-3">Người làm</th>
+                        <th className="py-2 pr-3">Hạn chót</th>
+                        <th className="py-2 pr-3">Trạng thái</th>
+                        <th className="w-10 py-2 text-right">Xóa</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {displayed.map((t) => {
+                        const ch = changes[t.id];
+                        const checked = selectedIds.includes(t.id);
+                        return (
+                          <tr
+                            key={t.id}
+                            className={`border-b border-slate-100 align-top transition-colors ${ch ? 'bg-yellow-50' : ''}`}
+                          >
+                            <td className="py-2 pr-2">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  setSelectedIds((prev) =>
+                                    e.target.checked ? [...prev, t.id] : prev.filter((x) => x !== t.id)
+                                  )
+                                }
+                                aria-label={`Chọn ${t.title}`}
+                              />
+                            </td>
+                            <td className="py-2 pr-3">
+                              <p className="font-medium text-slate-900">{t.title}</p>
+                              {ch && (
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  {ch.kinds.map((k) => (
+                                    <span key={k} className="rounded bg-yellow-200 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-800">
+                                      {CHANGE_LABEL[k]}
+                                    </span>
+                                  ))}
+                                  {ch.flows.map((fid) => (
+                                    <span
+                                      key={fid}
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${FLOWS[fid].theme.soft} ${FLOWS[fid].theme.text}`}
+                                    >
+                                      {FLOWS[fid].title}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2 pr-3">
+                              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${PRIORITY_COLORS[t.priority] ?? ''}`}>
+                                {t.priority}
                               </span>
-                            ))}
-                            {ch.flows.map((fid) => (
-                              <span
-                                key={fid}
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${FLOWS[fid].theme.soft} ${FLOWS[fid].theme.text}`}
+                            </td>
+                            <td className="py-2 pr-3 text-center">{t.story_points}</td>
+                            <td className="py-2 pr-3">
+                              <div className="flex flex-wrap gap-1">
+                                {t.required_skills?.map((s) => (
+                                  <span key={s} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">
+                                    {s}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="py-2 pr-3 whitespace-nowrap">
+                              {t.assignee_name ? (
+                                <span className="font-medium text-slate-800">{t.assignee_name}</span>
+                              ) : (
+                                <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">Chưa có</span>
+                              )}
+                            </td>
+                            <td className="py-2 pr-3 whitespace-nowrap">
+                              {fmtDate(t.due_date) ?? (
+                                <span className="rounded bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700">Chưa có</span>
+                              )}
+                            </td>
+                            <td className="py-2 pr-3 text-xs font-medium text-slate-600">{t.status}</td>
+                            <td className="py-2 text-right">
+                              <button
+                                onClick={() => deleteTask(t.id)}
+                                disabled={deleting}
+                                title="Xóa task này"
+                                className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
                               >
-                                {FLOWS[fid].title}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-2 pr-3">
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${PRIORITY_COLORS[t.priority] ?? ''}`}>
-                          {t.priority}
-                        </span>
-                      </td>
-                      <td className="py-2 pr-3 text-center">{t.story_points}</td>
-                      <td className="py-2 pr-3">
-                        <div className="flex flex-wrap gap-1">
-                          {t.required_skills?.map((s) => (
-                            <span key={s} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">
-                              {s}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td className="py-2 pr-3 whitespace-nowrap">
-                        {t.assignee_name ? (
-                          <span className="font-medium text-slate-800">{t.assignee_name}</span>
-                        ) : (
-                          <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">Chưa có</span>
-                        )}
-                      </td>
-                      <td className="py-2 pr-3 whitespace-nowrap">
-                        {fmtDate(t.due_date) ?? (
-                          <span className="rounded bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700">Chưa có</span>
-                        )}
-                      </td>
-                      <td className="py-2 text-xs font-medium text-slate-600">{t.status}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                                🗑️
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  {visibleTasks.length > 15 && (
+                    <div className="mt-3 flex justify-center">
+                      <button
+                        onClick={() => setShowAllTasks((v) => !v)}
+                        className="rounded-lg border border-slate-300 px-4 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        {showAllTasks ? 'Thu gọn (15 task)' : `Xem tất cả (${visibleTasks.length} task)`}
+                      </button>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
             {!visibleTasks.length && !loading && (
               <p className="py-6 text-center text-sm italic text-slate-400">Không có task nào trong bộ lọc này.</p>
             )}
@@ -843,7 +969,7 @@ export default function PlanningDashboard() {
               );
             })}
             {!reports.length && (
-              <p className="text-sm italic text-slate-400">Chưa có báo cáo — chạy bước Khớp kỹ năng hoặc Xếp lịch Sprint.</p>
+              <p className="text-sm italic text-slate-400">Chưa có báo cáo — hãy thực thi Khớp kỹ năng hoặc Xếp lịch Sprint.</p>
             )}
           </div>
         </section>

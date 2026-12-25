@@ -111,3 +111,37 @@ export async function POST(
     );
   }
 }
+
+// DELETE /api/projects/[id]/tasks – Xóa nhiều task theo danh sách ids hoặc theo scope ('unassigned')
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id: projectId } = await params;
+    const body = await request.json().catch(() => ({}));
+    const ids: unknown = body.ids;
+    const scope: unknown = body.scope;
+
+    if (Array.isArray(ids) && ids.length > 0) {
+      const result = await query(
+        'DELETE FROM tasks WHERE project_id = $1 AND id = ANY($2::uuid[]) RETURNING id',
+        [projectId, ids]
+      );
+      return NextResponse.json({ ok: true, deleted_count: result.rowCount ?? 0 });
+    }
+
+    if (scope === 'unassigned') {
+      const result = await query(
+        "DELETE FROM tasks WHERE project_id = $1 AND assignee_id IS NULL AND status <> 'DONE' RETURNING id",
+        [projectId]
+      );
+      return NextResponse.json({ ok: true, deleted_count: result.rowCount ?? 0 });
+    }
+
+    return NextResponse.json({ error: 'Thiếu danh sách ids hoặc scope hợp lệ' }, { status: 400 });
+  } catch (error) {
+    console.error('Error bulk deleting tasks:', error);
+    return NextResponse.json({ error: 'Không thể xóa tasks' }, { status: 500 });
+  }
+}

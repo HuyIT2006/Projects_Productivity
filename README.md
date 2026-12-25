@@ -28,29 +28,32 @@ Dự án quản lý dự án và năng suất thông minh với Next.js, Postgre
 7. Luồng 7: AI Bottleneck Diagnostic
 8. Luồng 8: Member Productivity Scoring (Cron)
 
-### Thành viên 3: Forecasting, Reporting & Alerts
+### BaoHuy: Forecasting, Reporting & Alerts
 9.  Luồng 9: Deadline Forecasting & Risk Scoring (Cron)
 10. Luồng 10: AI Weekly Executive Report (Cron)
 11. Luồng 11: Daily Standup Summary (Telegram Bot)
 12. Luồng 12: Burn Rate & Overtime Warning
 
-Đóng vai trò là Senior DevOps Engineer. Tôi muốn thiết lập quy trình **CI/CD đầu tiên (Giai đoạn 1: Continuous Integration - CI)** cho dự án của tôi để tự động kiểm tra chất lượng code mỗi khi có thay đổi được đẩy lên repository, đảm bảo không đẩy code lỗi vào nhánh chính.
+## 🚀 Hướng dẫn cài đặt & chạy hệ thống
 
----
+### 1. Khởi chạy hạ tầng (PostgreSQL, n8n, pgAdmin)
+```bash
+docker-compose up -d
+```
+- **n8n:** `http://localhost:5678` (Import các file JSON trong `n8n-workflows/`, cấu hình credential Postgres/Gemini/Gmail và bật **Publish**).
+- **pgAdmin:** `http://localhost:5050` (`admin@admin.com` / `admin`).
+- **PostgreSQL:** `localhost:5432` (database `productivity_db`, tự động khởi tạo từ `database/schema.sql`).
 
-### 2. YÊU CẦU TRIỂN KHAI NHIỆM VỤ ĐẦU TIÊN (CI PIPELINE)
+### 2. Chạy ứng dụng Web (Next.js)
+```bash
+cd apps/web
+cp .env.example .env.local   # Windows PowerShell: copy .env.example .env.local
+npm install
+npm run dev
+```
 
-**Bước 1: Giải thích ngắn gọn luồng hoạt động**
-* Giải thích từng bước pipeline sẽ chạy tự động như thế nào khi tôi `git push` hoặc tạo `Pull Request` vào nhánh `main` (hoặc `develop`).
-
-**Bước 2: Tạo file cấu hình CI chuẩn mực**
-* Viết nội dung file cấu hình hoàn chỉnh đúng đường dẫn chuẩn (ví dụ: `.github/workflows/ci.yml` cho GitHub Actions hoặc `.gitlab-ci.yml` cho GitLab CI).
-* Pipeline đầu tiên cần thực hiện gọn nhẹ 3 việc cốt lõi:
-  1. **Checkout code & Cài đặt môi trường** (kèm cấu hình cache thư viện như `composer`, `maven/gradle`, hoặc `npm` để lần chạy sau nhanh hơn).
-  2. **Kiểm tra cú pháp / Build dự án** (đảm bảo code biên dịch thành công, không lỗi syntax).
-  3. **Chạy Unit Test cơ bản** (nếu dự án chưa có file test nào, hãy hướng dẫn tôi tạo 1 file test mẫu đơn giản để pipeline chạy xanh 100%).
-
-**Bước 3: Hướng dẫn kiểm thử thực tế trên máy**
-* Chỉ dẫn từng bước cách tôi đẩy file này lên Git, vào mục nào trên giao diện web để xem pipeline chạy, và cách xử lý nếu pipeline báo đỏ (fail).
-
-**Lưu ý:** Chưa cần cấu hình tự động Deploy lên server ở bước này — hãy giữ file cấu hình thật sạch, dễ đọc và có comment giải thích từng dòng lệnh để tôi nắm vững nền tảng trước khi mở rộng sang CD (Continuous Deployment).
+### 3. Các màn hình chính
+- **Bảng Kanban & Giám sát (`http://localhost:3000`):** Quản lý trạng thái task thời gian thực, phát hiện điểm nghẽn và chẩn đoán AI.
+- **Lập kế hoạch & Phân bổ nguồn lực (`http://localhost:3000/planning`):**
+  - Chạy riêng lẻ hoặc liên hoàn 4 tác vụ tự động: Bóc tách yêu cầu (AI) → Khớp kỹ năng → Cân bằng tải → Xếp lịch Sprint.
+  - Theo dõi tải công việc từng thành viên, nhật ký `activity_history`, báo cáo `reports` và quản lý/dọn dẹp danh sách task.
