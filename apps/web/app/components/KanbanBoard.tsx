@@ -432,6 +432,15 @@ export default function KanbanBoard() {
                 <span>Lập kế hoạch AI</span>
               </Link>
 
+              <Link
+                href="/monitoring"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 shadow-sm transition hover:bg-rose-100 active:scale-95"
+                title="Mở trang Giám sát Rủi ro, Báo cáo & Burn Rate (Luồng 9, 10, 12)"
+              >
+                <span>🛡️</span>
+                <span>Giám sát (9–10–12)</span>
+              </Link>
+
               <button
                 onClick={() => setIsCreateProjectModalOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 hover:text-indigo-600 active:scale-95"
